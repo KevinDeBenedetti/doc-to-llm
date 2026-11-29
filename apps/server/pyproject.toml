@@ -4,23 +4,46 @@ version = "0.1.0"
 description = "API that formats, enhances and translates VitePress Markdown documentation with an LLM"
 requires-python = ">=3.13"
 dependencies = [
-    "fastapi[standard]>=0.118.0",
-    "langchain>=0.3.27",
-    "langchain-openai>=0.3.34",
+    "fastapi[standard]>=0.165.0",
+    "jinja2>=3.1.6",
     "openai>=2.0.1",
     "pydantic-settings>=2.11.0",
     "uvicorn>=0.37.0",
 ]
 
-[tool.uv.pip]
-upgrade = true
-
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.22",
+    "mypy>=2.4.1",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.13.2",
-    "tomli-w>=1.2.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Every run measures coverage of src/ and fails under 85%, in CI too.
+addopts = "--cov=src --cov-report=term-missing --cov-fail-under=85"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "FAST", "ANN", "RUF", "TRY", "BLE", "SIM", "PT"]
+ignore = [
+    "ANN401", # Any is the honest type of the provider's JSON and of **kwargs passed through
+    "E501",   # ruff format owns line length; prompts and messages stay on one line
+    "TRY003", # a short message on ValueError / HTTPException is this API's convention
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101", # pytest asserts
+    "S105", # fake keys and secrets are test data
+    "ANN",  # test signatures are fixtures, not an interface
+]
+
+[tool.mypy]
+python_version = "3.13"
+plugins = ["pydantic.mypy"]
+files = ["main.py", "src", "evals"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true

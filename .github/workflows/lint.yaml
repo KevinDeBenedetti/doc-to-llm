@@ -45,3 +45,8 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
+
+      - name: Type check with mypy
+        working-directory: ./apps/server
+        run: |
+          uv run mypy

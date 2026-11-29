@@ -1,38 +1,117 @@
-from fastapi import Depends, FastAPI
-from fastapi.responses import RedirectResponse
+import logging
+import time
+import tomllib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
 from src.core.config import settings
 from src.core.cors import add_cors
+from src.core.errors import ApiError, add_error_handlers, error_response
 from src.core.logger import setup_logging
+from src.core.ratelimit import rate_limit
+from src.core.requests import RequestIdMiddleware
 from src.core.security import require_api_key
-from src.routes import openai, translate, format
+from src.routes import format, openai, translate
+from src.services.openai import OpenAIService, ProviderError, ProviderUnavailable
+
+logger = logging.getLogger(__name__)
+
+# The version of pyproject.toml, which the image copies next to this file.
+VERSION = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())[
+    "project"
+]["version"]
+
+
+async def provider_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 503 or 502 with a stable code; the provider's text stays in the logs."""
+    logger.warning("%s %s: %s", request.method, request.url.path, exc, exc_info=exc)
+    if isinstance(exc, ProviderUnavailable):
+        return error_response(503, "provider_unavailable", "LLM provider unavailable")
+    return error_response(502, "provider_error", "LLM provider error")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Create the one LLM client of the process, and close it on shutdown."""
+    app.state.llm = OpenAIService()
+    try:
+        yield
+    finally:
+        await app.state.llm.aclose()
+
+
+def healthz() -> dict[str, str]:
+    """Liveness: the process answers. No key, no I/O."""
+    return {"status": "ok"}
+
+
+# Readiness asks the provider at most this often; probes in between reuse it.
+PROVIDER_CHECK_SECONDS = 30.0
+
+
+async def readyz(request: Request) -> dict[str, str]:
+    """Readiness: settings loaded and the LLM client created, so 503 before.
+
+    `provider` is informative and cached: a provider outage hits every
+    replica alike, so it does not take this one out of rotation.
+    """
+    state = request.app.state
+    service = getattr(state, "llm", None)
+    if service is None:
+        raise ApiError(503, "not_ready", "The app has not started yet")
+    now = time.monotonic()
+    checked = getattr(state, "provider_checked", None)
+    if checked is None or now - checked[0] >= PROVIDER_CHECK_SECONDS:
+        health = await service.health_check()
+        checked = state.provider_checked = (now, health["status"])
+    return {"status": "ready", "provider": checked[1]}
+
+
+def create_app() -> FastAPI:
+    """Build the app from `settings`; ENV=prod leaves the API docs out."""
+    docs = settings.env != "prod"
+    app = FastAPI(
+        title="doc-to-llm",
+        description="A FastAPI application for document translation and language model interaction.",
+        version=VERSION,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+        lifespan=lifespan,
+    )
+
+    add_cors(app, settings.cors_origins)
+    # Added last, so it wraps everything: CORS answers and errors get an id too.
+    app.add_middleware(RequestIdMiddleware)
+    add_error_handlers(app)
+    app.add_exception_handler(ProviderError, provider_error_handler)
+
+    # Every route that reaches the LLM requires a key from API_KEYS; the ones
+    # that spend tokens are also rate limited per key, once the key is checked.
+    protected = [Depends(require_api_key)]
+    metered = [*protected, Depends(rate_limit)]
+    app.include_router(
+        openai.router, prefix="/openai", tags=["OpenAI"], dependencies=protected
+    )
+    app.include_router(translate.router, tags=["Translation"], dependencies=metered)
+    app.include_router(
+        format.router, prefix="/format", tags=["Format"], dependencies=metered
+    )
+
+    if docs:
+
+        @app.get("/", include_in_schema=False)
+        def read_root() -> RedirectResponse:
+            return RedirectResponse(url="/docs", status_code=302)
+
+    app.get("/healthz", summary="Liveness check", tags=["Health"])(healthz)
+    app.get("/readyz", summary="Readiness check", tags=["Health"])(readyz)
+    return app
+
 
 setup_logging(log_file=settings.log_file)
-
-app = FastAPI(
-    title="doc-to-llm",
-    description="A FastAPI application for document translation and language model interaction.",
-    version="0.0.1",
-)
-
-add_cors(app, settings.cors_origins)
-
-# Every route that reaches the LLM requires a key from API_KEYS.
-protected = [Depends(require_api_key)]
-app.include_router(
-    openai.router, prefix="/openai", tags=["OpenAI"], dependencies=protected
-)
-app.include_router(translate.router, tags=["Translation"], dependencies=protected)
-app.include_router(
-    format.router, prefix="/format", tags=["Format"], dependencies=protected
-)
-
-
-@app.get("/")
-def read_root():
-    return RedirectResponse(url="/docs", status_code=302)
-
-
-@app.get("/healthz", summary="Liveness check", tags=["Health"])
-def healthz():
-    """Answer without a key and without calling the LLM."""
-    return {"status": "ok"}
+app = create_app()

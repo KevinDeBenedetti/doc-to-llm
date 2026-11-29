@@ -22,7 +22,7 @@ def test_leading_frontmatter_gets_missing_metadata():
     result = format_vitepress_markdown(content)
 
     assert result == (
-        "---\ntitle: Guide\nlastUpdated: true\neditLink: true\n---\n\n# Guide\n\n---\n\nBody"
+        "---\ntitle: Guide\noutline: deep\nlastUpdated: true\neditLink: true\n---\n\n# Guide\n\n---\n\nBody"
     )
 
 

@@ -36,7 +36,8 @@ def test_protected_route_refuses_a_missing_key(anonymous, ai, method, path, kwar
     response = getattr(anonymous, method)(path, **kwargs)
 
     assert response.status_code == 401
-    assert ai.prompts == [] and ai.health_checks == 0
+    assert ai.prompts == []
+    assert ai.health_checks == 0
 
 
 @pytest.mark.parametrize(("method", "path", "kwargs"), PROTECTED)
@@ -46,7 +47,8 @@ def test_protected_route_refuses_a_wrong_key(anonymous, ai, method, path, kwargs
     )
 
     assert response.status_code == 401
-    assert ai.prompts == [] and ai.health_checks == 0
+    assert ai.prompts == []
+    assert ai.health_checks == 0
 
 
 def test_protected_route_accepts_any_configured_key(anonymous):
@@ -96,3 +98,38 @@ def test_non_ascii_key_is_refused_not_an_error(anonymous):
     )
 
     assert response.status_code == 401
+
+
+def refusals(caplog):
+    return [r for r in caplog.records if r.name == "src.core.security"]
+
+
+@pytest.mark.parametrize(
+    ("headers", "reason"),
+    [({}, "missing"), ({"X-API-Key": "wrong-key-guess"}, "wrong")],
+)
+def test_refusal_is_logged_without_any_key_material(
+    anonymous, ai, caplog, headers, reason
+):
+    response = anonymous.post(
+        "/format/doc/text", json={"content": "x"}, headers=headers
+    )
+
+    [record] = refusals(caplog)
+    assert response.status_code == 401
+    assert record.levelname == "WARNING"
+    assert (record.method, record.path, record.reason) == (
+        "POST",
+        "/format/doc/text",
+        reason,
+    )
+    assert record.client == "testclient"
+    logged = record.getMessage() + repr(vars(record))
+    for fragment in ["wrong-key-guess", "test-api-key"]:
+        assert fragment not in logged
+
+
+def test_accepted_key_logs_no_refusal(client, caplog):
+    client.get("/openai/health")
+
+    assert refusals(caplog) == []

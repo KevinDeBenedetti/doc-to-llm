@@ -1,15 +1,25 @@
 import hmac
+import logging
 
-from fastapi import HTTPException, Security, status
+from fastapi import Request, Security, status
 from fastapi.security import APIKeyHeader
 
 from src.core.config import settings
+from src.core.errors import ApiError
+
+logger = logging.getLogger(__name__)
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
-async def require_api_key(key: str | None = Security(api_key_header)) -> None:
-    """Refuse the request with a 401 unless X-API-Key is one of API_KEYS."""
+async def require_api_key(
+    request: Request, key: str | None = Security(api_key_header)
+) -> None:
+    """Refuse the request with a 401 unless X-API-Key is one of API_KEYS.
+
+    Each refusal is logged, so key guessing and stale client keys show; the
+    record says whether the key was missing or wrong, never any part of it.
+    """
     # Compare as bytes, against every key, in constant time: timing reveals
     # nothing, and a non-ASCII header is refused instead of raising.
     given = (key or "").encode()
@@ -18,7 +28,23 @@ async def require_api_key(key: str | None = Security(api_key_header)) -> None:
         for allowed in settings.api_keys
     ]
     if not key or not any(matches):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing API key",
+        reason = "missing" if not key else "wrong"
+        client = request.client.host if request.client else None
+        logger.warning(
+            "API key %s: %s %s from %s",
+            reason,
+            request.method,
+            request.url.path,
+            client,
+            extra={
+                "reason": reason,
+                "method": request.method,
+                "path": request.url.path,
+                "client": client,
+            },
+        )
+        raise ApiError(
+            status.HTTP_401_UNAUTHORIZED,
+            "invalid_api_key",
+            "Invalid or missing API key",
         )

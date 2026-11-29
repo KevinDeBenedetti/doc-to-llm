@@ -1,8 +1,11 @@
 from dataclasses import dataclass
+from typing import Annotated
 
-from fastapi import File, HTTPException, UploadFile, status
+from fastapi import File, UploadFile, status
 
 from src.core.config import settings
+from src.core.errors import ApiError
+from src.schemas.content import normalize_newlines
 
 READ_BLOCK_BYTES = 64 * 1024
 
@@ -15,17 +18,15 @@ class TextUpload:
 
 async def _read_utf8(file: UploadFile) -> TextUpload:
     if not file.filename:
-        raise HTTPException(status_code=400, detail="Le fichier doit avoir un nom")
+        raise ApiError(400, "missing_filename", "The file must have a name")
     raw = await _read_capped(file, settings.max_upload_bytes)
     try:
         content = raw.decode("utf-8")
     except UnicodeDecodeError:
-        raise HTTPException(
-            status_code=400, detail="Le fichier doit être encodé en UTF-8"
-        ) from None
+        raise ApiError(400, "not_utf8", "The file must be UTF-8 encoded") from None
     if len(content) > settings.max_content_chars:
         raise _too_large()
-    return TextUpload(filename=file.filename, content=content)
+    return TextUpload(filename=file.filename, content=normalize_newlines(content))
 
 
 async def _read_capped(file: UploadFile, limit: int) -> bytes:
@@ -41,21 +42,19 @@ async def _read_capped(file: UploadFile, limit: int) -> bytes:
     return b"".join(blocks)
 
 
-def _too_large() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="File too large"
+def _too_large() -> ApiError:
+    return ApiError(
+        status.HTTP_413_CONTENT_TOO_LARGE, "file_too_large", "File too large"
     )
 
 
-async def read_text_upload(file: UploadFile = File(...)) -> TextUpload:
+async def read_text_upload(file: Annotated[UploadFile, File()]) -> TextUpload:
     """Read an uploaded text file: 400 when it is not UTF-8, 413 past the size limits."""
     return await _read_utf8(file)
 
 
-async def read_markdown_upload(file: UploadFile = File(...)) -> TextUpload:
+async def read_markdown_upload(file: Annotated[UploadFile, File()]) -> TextUpload:
     """Read an uploaded Markdown file: 400 unless UTF-8 `.md`, 413 past the size limits."""
     if not (file.filename or "").endswith(".md"):
-        raise HTTPException(
-            status_code=400, detail="Le fichier doit être un fichier markdown (.md)"
-        )
+        raise ApiError(400, "not_markdown", "The file must be a Markdown (.md) file")
     return await _read_utf8(file)
