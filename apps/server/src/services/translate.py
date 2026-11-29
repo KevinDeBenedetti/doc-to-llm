@@ -1,56 +1,61 @@
 import logging
+from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import Optional
-
-from langchain.prompts import ChatPromptTemplate
-from langchain_openai import ChatOpenAI
 
 from src.core.config import settings
-from src.services.vitepress import split_into_chunks
+from src.services.concurrency import map_bounded
+from src.services.openai import OpenAIService, ProviderUnavailable, is_systemic
+from src.services.prompts import fence, load_prompt
+from src.services.usage import TokenUsage
+from src.services.vitepress import MAX_TOKENS, split_into_chunks
 
 logger = logging.getLogger(__name__)
 
-PROMPT = ChatPromptTemplate.from_messages(
-    [
-        (
-            "system",
-            "You are a professional translator specialized in technical documentation and Markdown.",
-        ),
-        (
-            "human",
-            "Translate the following Markdown content from {source_language} to {target_language}.\n"
-            "Preserve all Markdown formatting, links and structure.\n\n"
-            "Content:\n"
-            "{content}\n",
-        ),
-    ]
-)
+TRANSLATE_PROMPT = load_prompt("translate", "v1")
 
 
 @dataclass
 class TranslateResult:
     content: str
     warnings: list[str] = field(default_factory=list)
-
-
-def build_chat_model(model: str, temperature: float) -> ChatOpenAI:
-    """Create the chat model that translates the chunks of a document.
-
-    The endpoint comes from `settings`, as for formatting: left out, the client
-    would look up `OPENAI_API_BASE`, then `OPENAI_BASE_URL`, on its own.
-    """
-    return ChatOpenAI(
-        temperature=temperature,
-        model_name=model,
-        openai_api_key=settings.openai_api_key,
-        openai_api_base=settings.openai_base_url,
-    )
+    usage: TokenUsage = field(default_factory=TokenUsage)
 
 
 class TranslateService:
-    def __init__(self, model_name: Optional[str] = None, temperature: float = 0.6):
+    def __init__(
+        self,
+        service: OpenAIService,
+        model_name: str | None = None,
+        temperature: float = 0.6,
+    ) -> None:
+        self.service = service
         self.model_name = model_name or settings.openai_model
         self.temperature = temperature
+
+    async def translate_chunk(
+        self, chunk: str, source_language: str, target_language: str, usage: TokenUsage
+    ) -> str | None:
+        """Translate one chunk; None when the token limit cut the reply."""
+        system, user = TRANSLATE_PROMPT.render(
+            source_language=source_language,
+            target_language=target_language,
+            document=fence(chunk),
+        )
+        response = await self.service.chat_completion(
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            model=self.model_name,
+            temperature=self.temperature,
+            max_tokens=MAX_TOKENS,
+        )
+        spent = response.get("usage") or {}
+        usage.add(spent.get("prompt_tokens"), spent.get("completion_tokens"))
+        choice = response["choices"][0]
+        if choice.get("finish_reason") == "length":
+            return None
+        return choice["message"]["content"].strip()
 
     async def translate_markdown(
         self,
@@ -58,30 +63,55 @@ class TranslateService:
         source_language: str,
         target_language: str,
     ) -> TranslateResult:
-        """Translate the document chunk by chunk.
+        """Translate the document's chunks, LLM_CONCURRENCY at a time, in order.
 
-        A chunk whose reply the token limit cut keeps its source text, with a
-        warning, so the result never silently misses the end of a chunk.
+        A chunk whose reply the token limit cut, or whose call failed, keeps its
+        source text, with a warning, as in formatting: a long translation
+        degrades one chunk at a time. A systemic provider error (key, model)
+        fails the translation (502) and cancels the pending chunks; so does a
+        provider unavailable for every chunk (503).
         """
-        chain = PROMPT | build_chat_model(self.model_name, self.temperature)
+        if not self.model_name:
+            raise ValueError("No model: pass model_name or set OPENAI_MODEL")
         chunks = split_into_chunks(content)
-        translated = []
-        warnings = []
-        for i, chunk in enumerate(chunks):
-            reply = await chain.ainvoke(
-                {
-                    "content": chunk,
-                    "source_language": source_language,
-                    "target_language": target_language,
-                }
-            )
-            if reply.response_metadata.get("finish_reason") == "length":
-                label = f"chunk {i + 1}/{len(chunks)}"
-                logger.warning("Translation truncated by the token limit for %s", label)
-                warnings.append(
-                    f"Translation truncated (token limit) on {label}, source text kept"
-                )
-                translated.append(chunk)
-            else:
-                translated.append(reply.content.strip())
-        return TranslateResult(content="\n\n".join(translated), warnings=warnings)
+        translated = list(chunks)
+        problems: dict[int, str] = {}
+        usage = TokenUsage()
+        outcomes = map_bounded(
+            chunks,
+            lambda chunk: self.translate_chunk(
+                chunk, source_language, target_language, usage
+            ),
+            settings.llm_concurrency,
+        )
+        unavailable: list[ProviderUnavailable] = []
+        # aclosing: raising out of the loop cancels the pending calls right away.
+        async with aclosing(outcomes):
+            async for outcome in outcomes:
+                label = f"chunk {outcome.index + 1}/{len(chunks)}"
+                error = outcome.error
+                if error is not None and is_systemic(error):
+                    raise error
+                if error is not None:
+                    if isinstance(error, ProviderUnavailable):
+                        unavailable.append(error)
+                    logger.error("Translation failed for %s", label, exc_info=error)
+                    problems[outcome.index] = f"Translation failed on {label}"
+                elif outcome.value is None:
+                    logger.warning(
+                        "Translation truncated by the token limit for %s", label
+                    )
+                    problems[outcome.index] = (
+                        f"Translation truncated (token limit) on {label}"
+                    )
+                else:
+                    translated[outcome.index] = outcome.value
+        if chunks and len(unavailable) == len(chunks):
+            raise unavailable[0]
+        warnings = [
+            f"{problems[index]}, source text kept" for index in sorted(problems)
+        ]
+        usage.log("Translation", len(chunks), TRANSLATE_PROMPT.id)
+        return TranslateResult(
+            content="\n\n".join(translated), warnings=warnings, usage=usage
+        )

@@ -26,3 +26,15 @@ jobs:
     uses: ./.github/workflows/test.yaml
     with:
       PYTHON_VERSION: "3.13"
+
+  audit:
+    uses: ./.github/workflows/audit.yaml
+
+  image:
+    uses: ./.github/workflows/image.yaml
+
+  secrets:
+    uses: ./.github/workflows/secrets.yaml
+    permissions:
+      contents: read
+      pull-requests: read

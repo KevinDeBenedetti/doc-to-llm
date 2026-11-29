@@ -1,0 +1,99 @@
+"""Check that enhancement keeps the structure of real documents: `make eval`.
+
+Runs every document of evals/docs/ through the enhancement prompt with the
+configured LLM (OPENAI_* settings) and checks the reply's structure, which
+must not depend on the wording the model picked. The file name's prefix is the
+document's language: `fr-guide.md`, `en-guide.md`. Exits 1 when a check fails.
+"""
+
+import asyncio
+import re
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from src.services.openai import OpenAIService
+from src.services.vitepress import ENHANCE_PROMPT, format_document, split_frontmatter
+
+DOCS_DIR = Path(__file__).parent / "docs"
+
+FENCE = re.compile(r"^\s*(```|~~~)")
+HEADING = re.compile(r"^#{1,6} ")
+CONTAINER = re.compile(r"^\s*:::")
+
+
+def _count(pattern: re.Pattern[str], text: str) -> int:
+    return sum(1 for line in text.split("\n") if pattern.match(line))
+
+
+def fences_kept(before: str, after: str) -> bool:
+    """As many code fence lines as before, so every block is still closed."""
+    return _count(FENCE, after) == _count(FENCE, before)
+
+
+def frontmatter_unchanged(before: str, after: str) -> bool:
+    return (
+        split_frontmatter(after.split("\n"))[0]
+        == split_frontmatter(before.split("\n"))[0]
+    )
+
+
+def sections_kept(before: str, after: str) -> bool:
+    """No section added or removed: the same number of headings."""
+    return _count(HEADING, after) == _count(HEADING, before)
+
+
+def containers_kept(before: str, after: str) -> bool:
+    return _count(CONTAINER, after) == _count(CONTAINER, before)
+
+
+CHECKS: dict[str, Callable[[str, str], bool]] = {
+    "fences": fences_kept,
+    "frontmatter": frontmatter_unchanged,
+    "sections": sections_kept,
+    "containers": containers_kept,
+}
+
+
+@dataclass
+class DocResult:
+    name: str
+    failed: list[str]
+
+
+async def evaluate(
+    service: OpenAIService, docs_dir: Path = DOCS_DIR
+) -> list[DocResult]:
+    """Enhance each document (no cleaning, so only the LLM changes it) and check it."""
+    results = []
+    for path in sorted(docs_dir.glob("*.md")):
+        language = path.name.split("-", 1)[0]
+        before = path.read_text()
+        result = await format_document(service, before, clean=False, language=language)
+        failed = [
+            name
+            for name, check in CHECKS.items()
+            if not check(before, result.formatted_content)
+        ]
+        failed += [f"warning: {w}" for w in result.warnings]
+        results.append(DocResult(path.name, failed))
+    return results
+
+
+async def main() -> int:
+    service = OpenAIService()
+    try:
+        results = await evaluate(service)
+    finally:
+        await service.aclose()
+    print(f"Prompt {ENHANCE_PROMPT.id}, {len(results)} documents")
+    for result in results:
+        print(
+            f"{'FAIL' if result.failed else 'ok  '} {result.name} {', '.join(result.failed)}"
+        )
+    return 1 if any(r.failed for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

@@ -1,0 +1,39 @@
+# Fails when a locked runtime dependency of apps/server has a known
+# vulnerability. Called by ci.yaml on pull requests, and run every Monday on
+# its own so a new advisory against an unchanged lockfile still fails.
+name: CI – Dependency audit
+
+on:
+  workflow_call:
+  schedule:
+    - cron: "23 6 * * 1" # Monday, 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit dependencies
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.10"
+
+      - name: Audit the locked runtime dependencies
+        working-directory: ./apps/server
+        env:
+          # renovate: datasource=pypi depName=pip-audit
+          PIP_AUDIT_VERSION: "2.10.1"
+        run: |
+          uv export --locked --no-hashes --no-dev > "$RUNNER_TEMP/requirements.txt"
+          uvx "pip-audit==$PIP_AUDIT_VERSION" -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict

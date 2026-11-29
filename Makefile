@@ -1,4 +1,4 @@
-.PHONY: help clean setup start upgrade lint test
+.PHONY: help clean setup start upgrade lint test eval
 .DEFAULT_GOAL := help
 
 help: ## Show helper
@@ -18,35 +18,37 @@ clean: ## Clean build files and dependencies
 	@find . -type d -name ".venv" -prune -print -exec rm -rf {} +
 	@find . -type f -name "server.log" -prune -print -exec rm -r {} +
 
-	@echo "Removing node environment..."
-	@find . -type d -name "node_modules" -prune -print -exec rm -rf {} +
-
 	@echo "Clean cache all..."
 	cd apps/server && \
 		uv cache clean
 
-setup: ## Create the local venv and install the server dependencies
+setup: ## Create the local venv, install the server dependencies and the git hooks
 	@echo "Setting up server..."
 	cd apps/server && \
 		uv venv --clear && \
 		uv sync --no-cache
+	uvx pre-commit install
 
 start: ## Build and start the development container
 	@echo "Start dev environment..."
 	docker compose up -d --build
 
-upgrade: clean setup ## Upgrade the server dependencies
-	@echo "Upgrade api..."
+upgrade: ## Upgrade the locked server dependencies (Renovate does it weekly)
 	cd apps/server && \
-		uv run python upgrade_pyproject.py
+		uv lock --upgrade
 
-lint: ## Lint code
+lint: ## Lint, format and type check the code
 	@echo "Linting code..."
 	cd apps/server && \
 		uv run ruff check --fix && \
-		uv run ruff format
+		uv run ruff format && \
+		uv run mypy
 
 test: ## Run the server tests
 	@echo "Running tests..."
 	cd apps/server && \
 		uv run pytest
+
+eval: ## Check that enhancement keeps the structure of evals/docs (calls the LLM of .env)
+	cd apps/server && \
+		uv run --env-file ../../.env python -m evals.run

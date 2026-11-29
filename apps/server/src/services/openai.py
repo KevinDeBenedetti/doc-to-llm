@@ -1,98 +1,121 @@
 import logging
+from collections.abc import Awaitable, Iterable
 from typing import Any
 
+import openai
 from openai import AsyncOpenAI
+from openai.types.chat import ChatCompletionMessageParam
 
 from src.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 
+class ProviderError(Exception):
+    """The LLM provider refused or failed the call (a 502 for callers).
+
+    The message is ours; the provider's own text stays in `__cause__`, which
+    is logged and never sent to a caller.
+    """
+
+
+class ProviderUnavailable(ProviderError):
+    """The LLM provider could not be reached or is down (a 503 for callers)."""
+
+
+# SDK errors that mean "try again later" rather than "this call is wrong".
+UNAVAILABLE_ERRORS = (
+    openai.APIConnectionError,  # includes APITimeoutError
+    openai.InternalServerError,
+    openai.RateLimitError,
+)
+
+
+def is_systemic(error: Exception) -> bool:
+    """A provider error every call would hit too: a wrong key, an unknown model.
+
+    Unlike ProviderUnavailable (timeouts, 429, 5xx after the SDK's retries),
+    retrying another chunk cannot help.
+    """
+    return isinstance(error, ProviderError) and not isinstance(
+        error, ProviderUnavailable
+    )
+
+
+async def call_provider[T](what: str, call: Awaitable[T]) -> T:
+    """Await an SDK call, turning its errors into ProviderError."""
+    try:
+        return await call
+    except UNAVAILABLE_ERRORS as e:
+        raise ProviderUnavailable(f"{what}: provider unavailable") from e
+    except openai.OpenAIError as e:
+        raise ProviderError(f"{what}: provider error") from e
+
+
+HEALTH_CHECK_TIMEOUT_SECONDS = 3.0
+
+
 class OpenAIService:
-    def __init__(self):
+    def __init__(self) -> None:
         self.config = settings
-        self.api_key = self.config.openai_api_key
         self.base_url = self.config.openai_base_url
         self.model = self.config.openai_model
 
-        self.client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url)
+        self.client = AsyncOpenAI(
+            api_key=self.config.openai_api_key.get_secret_value(),
+            base_url=self.base_url,
+            timeout=self.config.llm_timeout_seconds,
+            max_retries=self.config.llm_max_retries,
+        )
+
+    async def aclose(self) -> None:
+        """Close the HTTP connection pool of the client."""
+        await self.client.close()
+
+    def require_model(self) -> str:
+        """The model of the completions: OPENAI_MODEL, which they cannot do without."""
+        if not self.model:
+            raise ProviderError("OPENAI_MODEL is not set")
+        return self.model
 
     async def health_check(self) -> dict[str, Any]:
+        """Report whether the provider answers, and nothing about where it is."""
         try:
-            response = await self.client.models.list()
-
-            client_base_url = None
-            if getattr(self, "base_url", None):
-                client_base_url = self.base_url
-            else:
-                client_base_url = (
-                    getattr(self.client, "base_url", None)
-                    or getattr(self.client, "api_base", None)
-                    or getattr(getattr(self.client, "_client", None), "base_url", None)
-                    or getattr(getattr(self.client, "_client", None), "api_base", None)
-                )
-
-            logger.info(f"Health check response: {client_base_url}")
-
-            return {
-                "status": "healthy",
-                "model": self.model,
-                "base_url": self.base_url,
-                "models_available": len(response.data) if response.data else 0,
-            }
-        except Exception as e:
-            return {
-                "status": "unhealthy",
-                "error": str(e),
-                "base_url": self.base_url,
-            }
+            # One short attempt: a readiness probe must answer within its own
+            # timeout, so the retries and long deadline of real calls are off.
+            quick = self.client.with_options(
+                max_retries=0, timeout=HEALTH_CHECK_TIMEOUT_SECONDS
+            )
+            response = await call_provider("Health check", quick.models.list())
+        except ProviderError:
+            logger.warning("LLM provider unhealthy", exc_info=True)
+            return {"status": "unhealthy"}
+        return {"status": "healthy", "models_available": len(response.data or [])}
 
     async def get_models(self) -> list[dict[str, Any]]:
-        """
-        Get available OpenAI models
-        Returns list of available models with their information
-        """
-        try:
-            response = await self.client.models.list()
-            models = []
-
-            for model in response.data:
-                models.append(
-                    {
-                        "id": model.id,
-                        "object": model.object,
-                        "created": model.created,
-                        "owned_by": model.owned_by,
-                    }
-                )
-
-            return models
-
-        except Exception as e:
-            raise Exception(f"Failed to retrieve models: {str(e)}")
+        """List the models the provider offers."""
+        response = await call_provider("List models", self.client.models.list())
+        return [
+            {
+                "id": model.id,
+                "object": model.object,
+                "created": model.created,
+                "owned_by": model.owned_by,
+            }
+            for model in response.data
+        ]
 
     async def chat_completion(
-        self, messages: list[dict[str, str]], **kwargs
+        self,
+        messages: Iterable[ChatCompletionMessageParam],
+        model: str | None = None,
+        **kwargs: Any,
     ) -> dict[str, Any]:
-        """
-        Create a chat completion using OpenAI API
-        """
-        try:
-            response = await self.client.chat.completions.create(
-                model=self.model, messages=messages, **kwargs
-            )
-            return response.model_dump()
-        except Exception as e:
-            raise Exception(f"Chat completion failed: {str(e)}")
-
-    async def text_completion(self, prompt: str, **kwargs) -> dict[str, Any]:
-        """
-        Create a text completion using OpenAI API
-        """
-        try:
-            response = await self.client.completions.create(
-                model=self.model, prompt=prompt, **kwargs
-            )
-            return response.model_dump()
-        except Exception as e:
-            raise Exception(f"Text completion failed: {str(e)}")
+        """Create a chat completion with `model`, or else OPENAI_MODEL."""
+        response = await call_provider(
+            "Chat completion",
+            self.client.chat.completions.create(
+                model=model or self.require_model(), messages=messages, **kwargs
+            ),
+        )
+        return response.model_dump()

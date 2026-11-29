@@ -12,10 +12,10 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "The uv version the CI installs (`version:` of astral-sh/setup-uv in lint.yaml and test.yaml), marked with `# renovate: datasource=… depName=…` on the line above: the github-actions manager only reads `uses:` refs, so without it the CI's uv would drift from the one in apps/server/Dockerfile.",
+      "description": "The uv version the CI installs (`version:` of astral-sh/setup-uv in lint.yaml and test.yaml), marked with `# renovate: datasource=… depName=…` on the line above: the github-actions manager only reads `uses:` refs, so without it the CI's uv would drift from the one in apps/server/Dockerfile. Also matches a pinned tool version set as `<NAME>_VERSION:` (pip-audit in audit.yaml).",
       "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*version:\\s*\"(?<currentValue>[^\"]+)\""
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*(?:version|[A-Z_]+_VERSION):\\s*\"(?<currentValue>[^\"]+)\""
       ]
     }
   ],
