@@ -6,7 +6,7 @@ from src.core.config import settings
 from src.domain.ports import ChatModel
 from src.services.concurrency import map_bounded
 from src.services.openai import ProviderUnavailable, is_systemic
-from src.services.prompts import fence, load_prompt
+from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
 from src.services.vitepress import reply_budget, split_into_chunks
 
@@ -56,7 +56,7 @@ class TranslateService:
         choice = response["choices"][0]
         if choice.get("finish_reason") == "length":
             return None
-        return choice["message"]["content"].strip()
+        return unfence(choice["message"]["content"], chunk)
 
     async def translate_markdown(
         self,

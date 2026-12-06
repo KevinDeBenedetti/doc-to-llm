@@ -82,7 +82,7 @@ Logs are JSON lines on stdout (`ts`, `level`, `logger`, `msg`, `request_id`, plu
 
 Every error answers `{"code": "...", "detail": "..."}`: match on `code` (for example `invalid_api_key`, `not_markdown`, `model_not_allowed`, `too_many_chunks`, `rate_limited`, `provider_unavailable`), since `detail` is a message in English that may change.
 
-JSON responses name the prompt that produced them in `prompt` (`enhance/v1`, `translate/v1`; `null` without enhancement). Prompts are Jinja templates in `apps/server/src/prompts/<name>/<version>/`: a change of wording is a new version.
+JSON responses name the prompt that produced them in `prompt` (`enhance/v2`, `translate/v1`; `null` without enhancement). Prompts are Jinja templates in `apps/server/src/prompts/<name>/<version>/`: a change of wording is a new version.
 
 JSON responses carry the tokens the request spent in `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`), also logged once per request.
 

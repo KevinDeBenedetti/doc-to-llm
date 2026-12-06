@@ -64,3 +64,23 @@ def fence(content: str) -> str:
     """
     escaped = CLOSING_TAG.sub("<\\/document>", content)
     return f"{OPEN_FENCE}\n{escaped}\n{CLOSE_FENCE}"
+
+
+# The fence's tags as a model may echo them around its whole reply, on their
+# own lines or against the text.
+ECHOED_OPENING = re.compile(r"\A<\s*document\s*>", re.IGNORECASE)
+ECHOED_CLOSING = re.compile(CLOSING_TAG.pattern + r"\Z", re.IGNORECASE)
+
+
+def unfence(reply: str, content: str) -> str:
+    """A model's reply to the fenced `content`, without the tags it echoed.
+
+    Only tags around the whole reply go, and only those `content` does not
+    start or end with itself.
+    """
+    text = reply.strip()
+    if not ECHOED_OPENING.match(content.strip()):
+        text = ECHOED_OPENING.sub("", text).lstrip()
+    if not ECHOED_CLOSING.search(content.strip()):
+        text = ECHOED_CLOSING.sub("", text).rstrip()
+    return text
