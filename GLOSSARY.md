@@ -1,14 +1,14 @@
 # Glossary
 
-Terms of doc-to-llm. Terms marked _(planned)_ belong to the design of [ADR 1](docs/adr/0001-canonical-document-and-plugins.md) and do not exist in the code yet.
+Terms of doc-to-llm. Terms marked _(planned)_ belong to the design of [ADR 1](docs/adr/0001-canonical-document-and-plugins.md) and do not exist in the code yet. The pipeline terms (Document, Block, Extractor, Processor, Exporter, Artifact, Pipeline) are defined in `apps/server/src/domain`.
 
 ## Document
 
-The content a caller sends, as one unit: today a UTF-8 Markdown text; in the planned design, the canonical form any input is extracted into (a source, metadata and blocks).
+The content a caller sends, as one unit: today the routes take a UTF-8 Markdown text; `Document` (`src/domain/document.py`) is the canonical form any input is extracted into (a source, metadata and blocks).
 
 _Avoid_: file (the upload is a file; the document is its content), page (a page is part of a document).
 
-## Block _(planned)_
+## Block
 
 One structural element of a document, in reading order: a heading, paragraph, list, table, code block, image or formula, with where it came from (page).
 
@@ -22,23 +22,29 @@ _Avoid_: block, part, section (a section is a heading and its content, which can
 
 ## Pipeline
 
-The ordered steps one request runs on a document: today cleaning, then enhancement, for the `/format` routes; in the planned design, a list of processors followed by exporters.
+The ordered steps one request runs on a document: a list of processors followed by exporters (`PipelineSpec`, `src/domain/pipeline.py`). The `/format` routes run cleaning (`vitepress-format`), then enhancement (`enhance`); `/translate-file` runs `translate`.
 
 _Avoid_: flow, workflow, chain.
 
-## Processor _(planned)_
+## Extractor
+
+What reads an input format into a document, such as Markdown, PDF or DOCX.
+
+_Avoid_: parser, loader, reader.
+
+## Processor
 
 One step of a pipeline that turns a document into an artifact, such as formatting, enhancement, translation or a summary.
 
 _Avoid_: service (a service is a code module), plugin (any extension point is a plugin: extractors and exporters too).
 
-## Exporter _(planned)_
+## Exporter
 
 What writes an artifact out in one format, such as Markdown, JSON or DOCX.
 
 _Avoid_: renderer, writer.
 
-## Artifact _(planned)_
+## Artifact
 
 What a processor produces: a new document, or a derived result such as a summary or extracted fields.
 

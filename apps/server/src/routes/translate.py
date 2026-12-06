@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form
 
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.domain.pipeline import PipelineSpec
 from src.routes.deps import LLMService
 from src.routes.limits import refuse_over_chunk_cap
 from src.routes.uploads import TextUpload, read_text_upload
@@ -16,7 +17,9 @@ from src.schemas.translate import (
 )
 from src.schemas.usage import Usage
 from src.services.openai import ProviderError
+from src.services.pipeline import export_text, run_markdown_pipeline
 from src.services.translate import TRANSLATE_PROMPT, TranslateService
+from src.services.usage import TokenUsage
 from src.services.vitepress import split_into_chunks
 
 router = APIRouter()
@@ -59,13 +62,28 @@ async def translate_file(
         )
     refuse_over_chunk_cap(len(split_into_chunks(translation_req.content)))
 
+    spec = PipelineSpec.model_validate(
+        {
+            "steps": [
+                {
+                    "processor": "translate",
+                    "params": {
+                        "source_language": translation_req.source_language,
+                        "target_language": translation_req.target_language,
+                        "model_name": translate_service.model_name,
+                    },
+                }
+            ],
+            "exports": ["vitepress"],
+        }
+    )
+
     logger.info("Translating %s (%d characters)", upload.filename, len(upload.content))
     try:
-        result = await translate_service.translate_markdown(
-            content=translation_req.content,
-            source_language=translation_req.source_language,
-            target_language=translation_req.target_language,
+        artifact = await run_markdown_pipeline(
+            spec, translation_req.content, service, filename=upload.filename
         )
+        translated = export_text(artifact, "vitepress")
     except ProviderError:
         raise  # answered 502 / 503 by the app's handler
     except Exception as e:
@@ -73,11 +91,11 @@ async def translate_file(
         raise ApiError(500, "translation_failed", "Translation failed") from e
 
     return TranslateResponse(
-        translated_content=result.content,
+        translated_content=translated,
         source_language=translation_req.source_language,
         target_language=translation_req.target_language,
         model_used=translate_service.model_name,
-        warnings=result.warnings,
-        usage=Usage(**asdict(result.usage)),
-        prompt=TRANSLATE_PROMPT.id,
+        warnings=artifact.warnings,
+        usage=Usage(**asdict(TokenUsage.from_counts(artifact.usage))),
+        prompt=artifact.data.get("prompt", TRANSLATE_PROMPT.id),
     )

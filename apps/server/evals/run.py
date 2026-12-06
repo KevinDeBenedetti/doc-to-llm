@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from src.services.openai import OpenAIService
-from src.services.vitepress import ENHANCE_PROMPT, format_document, split_frontmatter
+from src.services.pipeline import format_document
+from src.services.vitepress import ENHANCE_PROMPT, split_frontmatter
 
 DOCS_DIR = Path(__file__).parent / "docs"
 

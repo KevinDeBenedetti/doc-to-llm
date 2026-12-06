@@ -14,6 +14,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.22",
+    "import-linter>=2.17",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
@@ -47,3 +48,29 @@ files = ["main.py", "src", "evals"]
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
+
+# The domain core stays free of frameworks and of the rest of src (ADR 1).
+[tool.importlinter]
+root_package = "src"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "The domain imports no framework, HTTP client, LLM SDK or adapter"
+type = "forbidden"
+source_modules = ["src.domain"]
+forbidden_modules = [
+    "src.core",
+    "src.exporters",
+    "src.extractors",
+    "src.processors",
+    "src.routes",
+    "src.schemas",
+    "src.services",
+    "fastapi",
+    "starlette",
+    "httpx",
+    "openai",
+    "langchain",
+    "langchain_core",
+    "langchain_openai",
+]

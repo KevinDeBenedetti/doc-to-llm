@@ -15,7 +15,7 @@ from src.core.logger import setup_logging
 from src.core.ratelimit import rate_limit
 from src.core.requests import RequestIdMiddleware
 from src.core.security import require_api_key
-from src.routes import format, openai, translate
+from src.routes import capabilities, format, openai, translate
 from src.services.openai import OpenAIService, ProviderError, ProviderUnavailable
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,9 @@ def create_app() -> FastAPI:
     metered = [*protected, Depends(rate_limit)]
     app.include_router(
         openai.router, prefix="/openai", tags=["OpenAI"], dependencies=protected
+    )
+    app.include_router(
+        capabilities.router, tags=["Capabilities"], dependencies=protected
     )
     app.include_router(translate.router, tags=["Translation"], dependencies=metered)
     app.include_router(

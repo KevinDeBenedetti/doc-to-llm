@@ -3,11 +3,12 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 
 from src.core.config import settings
+from src.domain.ports import ChatModel
 from src.services.concurrency import map_bounded
-from src.services.openai import OpenAIService, ProviderUnavailable, is_systemic
+from src.services.openai import ProviderUnavailable, is_systemic
 from src.services.prompts import fence, load_prompt
 from src.services.usage import TokenUsage
-from src.services.vitepress import MAX_TOKENS, split_into_chunks
+from src.services.vitepress import reply_budget, split_into_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ class TranslateResult:
 class TranslateService:
     def __init__(
         self,
-        service: OpenAIService,
+        service: ChatModel,
         model_name: str | None = None,
         temperature: float = 0.6,
     ) -> None:
@@ -48,7 +49,7 @@ class TranslateService:
             ],
             model=self.model_name,
             temperature=self.temperature,
-            max_tokens=MAX_TOKENS,
+            max_tokens=reply_budget(chunk),
         )
         spent = response.get("usage") or {}
         usage.add(spent.get("prompt_tokens"), spent.get("completion_tokens"))
