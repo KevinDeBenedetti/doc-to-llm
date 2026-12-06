@@ -32,7 +32,7 @@ Fill in `.env`:
 | `API_KEYS`        | yes      | Comma-separated keys clients send in `X-API-Key`; without one, every route but `/healthz` answers `401` |
 | `ENV`             | no       | `dev` (default) or `prod`; `prod` refuses to start without `API_KEYS`, and the prod image sets it |
 | `OPENAI_BASE_URL` | no       | Endpoint URL; empty means `api.openai.com`                 |
-| `OPENAI_MODEL`    | no       | Model for enhancement, and the default for translation     |
+| `OPENAI_MODEL`    | no       | Model for enhancement, and the default for translation; `OPENAI_LLM_MODEL` is read when `OPENAI_MODEL` is unset or empty (`OPENAI_MODEL` wins when both have a value) |
 | `LLM_TIMEOUT_SECONDS` | no   | Deadline of each LLM call, in seconds (default 60)         |
 | `LLM_MAX_RETRIES` | no       | Retries after a failed LLM call (default 2), with the SDK's exponential backoff |
 | `LLM_CONCURRENCY` | no       | LLM calls one request runs at once on the chunks of a document (default 4) |
@@ -42,7 +42,7 @@ Fill in `.env`:
 | `CORS_ORIGINS`    | no       | Comma-separated browser origins allowed to call the API; empty (default) turns CORS off, `*` is refused |
 | `MAX_UPLOAD_BYTES` | no      | Largest upload, in bytes (default 10 MiB); larger ones get `413` |
 | `MAX_CONTENT_CHARS` | no     | Largest document, in characters (default 200,000); a longer upload gets `413`, a longer JSON `content` gets `422` |
-| `ALLOWED_MODELS`  | no       | Comma-separated models a translation may pick in `model_name`, besides `OPENAI_MODEL`; any other gets `400` |
+| `ALLOWED_MODELS`  | no       | Comma-separated models a translation may pick in `model_name`, besides the configured model (`OPENAI_MODEL` or `OPENAI_LLM_MODEL`); any other gets `400` |
 | `MAX_CHUNKS_PER_REQUEST` | no | Most pieces of 3,000 characters one request sends to the LLM (default 50); more gets `413` before any LLM call |
 | `RATE_LIMIT_PER_MINUTE` | no  | Requests per minute and per API key on `/format` and `/translate-file` (default 10, `0` turns it off); more gets `429` with `Retry-After`. Counted per server process: limit at the reverse proxy too |
 

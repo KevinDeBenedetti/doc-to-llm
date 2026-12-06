@@ -73,7 +73,9 @@ class TranslateService:
         provider unavailable for every chunk (503).
         """
         if not self.model_name:
-            raise ValueError("No model: pass model_name or set OPENAI_MODEL")
+            raise ValueError(
+                "No model: pass model_name or set OPENAI_MODEL or OPENAI_LLM_MODEL"
+            )
         chunks = split_into_chunks(content)
         translated = list(chunks)
         problems: dict[int, str] = {}

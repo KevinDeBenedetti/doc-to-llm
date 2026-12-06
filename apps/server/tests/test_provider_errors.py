@@ -205,7 +205,9 @@ def test_completion_without_a_configured_model_is_a_provider_error(monkeypatch):
     service = service_with(completion("stop"))
     service.model = None
 
-    with pytest.raises(ProviderError, match="OPENAI_MODEL"):
+    with pytest.raises(
+        ProviderError, match="Neither OPENAI_MODEL nor OPENAI_LLM_MODEL is set"
+    ):
         asyncio.run(service.chat_completion(messages=[]))
 
 
