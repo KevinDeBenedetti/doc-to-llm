@@ -11,7 +11,7 @@ from src.core.config import settings
 from src.domain.ports import ChatModel
 from src.services.concurrency import map_bounded
 from src.services.openai import ProviderUnavailable, is_systemic
-from src.services.prompts import fence, load_prompt
+from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ def reply_budget(chunk: str) -> int:
     return math.ceil(len(chunk) / CHARS_PER_TOKEN) + REPLY_HEADROOM
 
 
-ENHANCE_PROMPT = load_prompt("enhance", "v1")
+ENHANCE_PROMPT = load_prompt("enhance", "v2")
 
 
 def extract_sections(content: str) -> list[str]:
@@ -338,7 +338,7 @@ async def enhance_chunk(
     choice = response["choices"][0]
     if choice.get("finish_reason") == "length":
         return None
-    return choice["message"]["content"].strip()
+    return unfence(choice["message"]["content"], chunk)
 
 
 def progress_event(status: str, progress: float, message: str, **extra: Any) -> dict:

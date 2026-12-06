@@ -4,6 +4,7 @@ import jinja2
 import pytest
 
 from src.services.prompts import load_prompt
+from tests.conftest import FakeAIService
 
 
 def md(content="# Title\n\n::: tip\nBody\n:::", name="doc.md"):
@@ -49,7 +50,7 @@ def test_responses_name_the_prompt_version(client, ai):
         data={"source_language": "fr", "target_language": "en"},
     ).json()
 
-    assert enhanced["prompt"] == "enhance/v1"
+    assert enhanced["prompt"] == "enhance/v2"
     assert cleaned["prompt"] is None
     assert translated["prompt"] == "translate/v1"
 
@@ -60,7 +61,7 @@ def test_prompt_version_is_logged_with_the_usage(client, ai, caplog):
     client.post("/format/doc", files=md())
 
     [usage] = [r for r in caplog.records if hasattr(r, "prompt_tokens")]
-    assert usage.prompt == "enhance/v1"
+    assert usage.prompt == "enhance/v2"
 
 
 def test_a_missing_variable_fails_the_render():
@@ -79,3 +80,65 @@ def test_no_prompt_text_is_left_in_python_modules():
     assert "Instructions" not in sources
     assert "You are" not in sources
     assert "Tu es" not in sources
+
+
+class EchoingFenceAI(FakeAIService):
+    """Echoes the <document> tags around its reply, as a real model did."""
+
+    def __init__(self, wrap="<document>\n{}\n</document>"):
+        super().__init__()
+        self.wrap = wrap
+
+    def reply(self, messages, model):
+        response = super().reply(messages, model)
+        message = response["choices"][0]["message"]
+        message["content"] = self.wrap.format(message["content"])
+        return response
+
+
+@pytest.mark.parametrize(
+    "wrap", ["<document>\n{}\n</document>", "<document>{}</document>"]
+)
+def test_echoed_document_tags_are_removed_from_the_enhanced_text(client, use_llm, wrap):
+    use_llm(EchoingFenceAI(wrap))
+    content = "---\ntitle: T\n---\n\n# Title\n\nBody"
+
+    response = client.post(
+        "/format/doc/text/markdown", json={"content": content, "clean": False}
+    )
+
+    # The frontmatter is back on the first line, where VitePress reads it.
+    assert response.text == content.upper()
+
+
+def test_echoed_document_tags_are_removed_from_translations(client, use_llm):
+    use_llm(EchoingFenceAI())
+
+    response = client.post(
+        "/translate-file",
+        files=md("# Titre\n\nCorps"),
+        data={"source_language": "fr", "target_language": "en"},
+    )
+
+    assert response.json()["translated_content"] == "# TITRE\n\nCORPS"
+
+
+def test_a_tag_inside_the_text_is_kept(client, use_llm):
+    use_llm(EchoingFenceAI())
+
+    response = client.post(
+        "/format/doc/text/markdown",
+        json={"content": "Use the <document> tag.", "clean": False},
+    )
+
+    assert response.text == "USE THE <DOCUMENT> TAG."
+
+
+def test_a_document_that_starts_with_the_tag_keeps_it(client, ai):
+    content = "<document>\nkept as written"
+
+    response = client.post(
+        "/format/doc/text/markdown", json={"content": content, "clean": False}
+    )
+
+    assert response.text == content.upper()

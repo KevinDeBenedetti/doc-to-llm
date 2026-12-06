@@ -15,7 +15,7 @@ from pathlib import Path
 
 from src.services.openai import OpenAIService
 from src.services.pipeline import format_document
-from src.services.vitepress import ENHANCE_PROMPT, split_frontmatter
+from src.services.vitepress import ENHANCE_PROMPT, code_lines, split_frontmatter
 
 DOCS_DIR = Path(__file__).parent / "docs"
 
@@ -26,6 +26,21 @@ CONTAINER = re.compile(r"^\s*:::")
 
 def _count(pattern: re.Pattern[str], text: str) -> int:
     return sum(1 for line in text.split("\n") if pattern.match(line))
+
+
+def _count_outside_code(pattern: re.Pattern[str], text: str) -> int:
+    """Lines matching outside fenced code: a heading in an example is not one.
+
+    A fence counts at any indentation, as in `fences_kept`: a block the model
+    nests in a list stays code.
+    """
+    lines = text.split("\n")
+    in_code = code_lines([line.lstrip() for line in lines])
+    return sum(
+        1
+        for line, code in zip(lines, in_code, strict=True)
+        if not code and pattern.match(line)
+    )
 
 
 def fences_kept(before: str, after: str) -> bool:
@@ -42,11 +57,13 @@ def frontmatter_unchanged(before: str, after: str) -> bool:
 
 def sections_kept(before: str, after: str) -> bool:
     """No section added or removed: the same number of headings."""
-    return _count(HEADING, after) == _count(HEADING, before)
+    return _count_outside_code(HEADING, after) == _count_outside_code(HEADING, before)
 
 
 def containers_kept(before: str, after: str) -> bool:
-    return _count(CONTAINER, after) == _count(CONTAINER, before)
+    return _count_outside_code(CONTAINER, after) == _count_outside_code(
+        CONTAINER, before
+    )
 
 
 CHECKS: dict[str, Callable[[str, str], bool]] = {
