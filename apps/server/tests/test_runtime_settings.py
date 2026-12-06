@@ -20,6 +20,35 @@ def test_empty_base_url_is_treated_as_unset(monkeypatch):
     assert Settings().openai_base_url is None
 
 
+def test_openai_llm_model_is_another_name_for_openai_model(monkeypatch):
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_LLM_MODEL", "model-from-llm-name")
+
+    assert Settings().openai_model == "model-from-llm-name"
+
+
+def test_openai_model_wins_when_both_names_are_set(monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL", "model-from-openai-model")
+    monkeypatch.setenv("OPENAI_LLM_MODEL", "model-from-llm-name")
+
+    assert Settings().openai_model == "model-from-openai-model"
+
+
+def test_an_empty_openai_model_does_not_hide_openai_llm_model(monkeypatch):
+    # OPENAI_MODEL= in .env counts as unset, like any empty variable.
+    monkeypatch.setenv("OPENAI_MODEL", "")
+    monkeypatch.setenv("OPENAI_LLM_MODEL", "model-from-llm-name")
+
+    assert Settings().openai_model == "model-from-llm-name"
+
+
+def test_without_either_name_there_is_no_model(monkeypatch):
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_LLM_MODEL", raising=False)
+
+    assert Settings().openai_model is None
+
+
 def test_llm_timeout_and_retries_are_read_from_the_environment(monkeypatch):
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "12.5")
     monkeypatch.setenv("LLM_MAX_RETRIES", "0")

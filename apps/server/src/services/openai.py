@@ -73,9 +73,12 @@ class OpenAIService:
         await self.client.close()
 
     def require_model(self) -> str:
-        """The model of the completions: OPENAI_MODEL, which they cannot do without."""
+        """The model of the completions, which they cannot do without.
+
+        It comes from OPENAI_MODEL, else from OPENAI_LLM_MODEL.
+        """
         if not self.model:
-            raise ProviderError("OPENAI_MODEL is not set")
+            raise ProviderError("Neither OPENAI_MODEL nor OPENAI_LLM_MODEL is set")
         return self.model
 
     async def health_check(self) -> dict[str, Any]:
@@ -111,7 +114,7 @@ class OpenAIService:
         model: str | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        """Create a chat completion with `model`, or else OPENAI_MODEL."""
+        """Create a chat completion with `model`, or else the configured model."""
         response = await call_provider(
             "Chat completion",
             self.client.chat.completions.create(

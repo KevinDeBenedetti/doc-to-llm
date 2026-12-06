@@ -102,6 +102,9 @@ def test_translate_file_without_any_model_is_rejected(client, llm, monkeypatch):
     response = client.post("/translate-file", files=upload(), data=data)
 
     assert response.status_code == 400
+    assert response.json()["code"] == "model_required"
+    # Both names of the configured model, as the README gives them.
+    assert "OPENAI_LLM_MODEL" in response.json()["detail"]
     assert llm.models == []
 
 

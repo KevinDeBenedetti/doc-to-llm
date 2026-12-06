@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, ValidationInfo, field_validator
+from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -21,9 +21,15 @@ class Settings(BaseSettings):
     # Read with get_secret_value() only where an LLM client is built.
     openai_api_key: SecretStr
     openai_base_url: str | None = None
-    openai_model: str | None = None
+    # Read from OPENAI_MODEL, else from OPENAI_LLM_MODEL. The alias sits in
+    # Annotated, not in a Field default, so the mypy plugin still checks the
+    # keywords of Settings(...).
+    openai_model: Annotated[
+        str | None,
+        Field(validation_alias=AliasChoices("openai_model", "openai_llm_model")),
+    ] = None
     # Models a request may pick in `model_name`, comma-separated in
-    # ALLOWED_MODELS, on top of OPENAI_MODEL, which is always allowed.
+    # ALLOWED_MODELS, on top of the configured model, which is always allowed.
     allowed_models: Annotated[list[str], NoDecode] = []
     # Bound on each LLM call, in seconds, and retries after a failed one: the
     # SDK default of 600 s could hold every worker on a slow provider.

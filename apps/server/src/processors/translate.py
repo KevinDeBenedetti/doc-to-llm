@@ -14,7 +14,8 @@ from src.services.translate import TRANSLATE_PROMPT, TranslateService
 class TranslateParams(BaseModel):
     source_language: LanguageCode
     target_language: LanguageCode
-    # Defaults to OPENAI_MODEL; the route checks it against ALLOWED_MODELS.
+    # Defaults to the configured model (OPENAI_MODEL or OPENAI_LLM_MODEL); the
+    # route checks it against ALLOWED_MODELS.
     model_name: str | None = None
 
 

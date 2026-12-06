@@ -12,6 +12,7 @@ from src.routes.limits import refuse_over_chunk_cap
 from src.routes.uploads import TextUpload, read_text_upload
 from src.schemas.translate import (
     LANGUAGE_CODE_PATTERN,
+    MODEL_NAME_DESCRIPTION,
     TranslateRequest,
     TranslateResponse,
 )
@@ -37,9 +38,7 @@ async def translate_file(
     target_language: Annotated[
         str, Form(pattern=LANGUAGE_CODE_PATTERN, description="BCP 47 code, e.g. en")
     ],
-    model_name: Annotated[
-        str | None, Form(description="Model to use; defaults to OPENAI_MODEL")
-    ] = None,
+    model_name: Annotated[str | None, Form(description=MODEL_NAME_DESCRIPTION)] = None,
 ) -> TranslateResponse:
     translation_req = TranslateRequest(
         content=upload.content,
@@ -50,7 +49,10 @@ async def translate_file(
     translate_service = TranslateService(service, model_name=translation_req.model_name)
     if not translate_service.model_name:
         raise ApiError(
-            400, "model_required", "model_name is required when OPENAI_MODEL is not set"
+            400,
+            "model_required",
+            "model_name is required when neither OPENAI_MODEL nor OPENAI_LLM_MODEL"
+            " is set",
         )
     allowed = {settings.openai_model, *settings.allowed_models} - {None}
     if translate_service.model_name not in allowed:
