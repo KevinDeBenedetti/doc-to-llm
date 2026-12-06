@@ -74,6 +74,7 @@ curl -H "X-API-Key: $API_KEY" -F file=@guide.md "http://localhost:8000/format/do
 | `POST /format/doc[/text]/stream`   | Same, streaming NDJSON progress events       |
 | `POST /translate-file`        | Translate an uploaded file; `source_language` and `target_language` are BCP 47 codes (`fr`, `pt-BR`), anything else gets `422` |
 | `GET /openai/health`, `/openai/models` | Check the LLM endpoint                   |
+| `GET /capabilities`           | List the plugins: extractors and their MIME types, processors and the JSON Schema of their params, exporters and their formats |
 | `GET /healthz`                | Liveness check: no key, no LLM call               |
 | `GET /readyz`                 | Readiness check: no key; `503` until the app has started, then `200` with the provider status, checked at most every 30 s |
 
@@ -93,7 +94,7 @@ make lint
 make test
 ```
 
-`make setup` also installs the git hooks of `.pre-commit-config.yaml` (Ruff, file checks, gitleaks) with `uvx pre-commit install`. `make upgrade` runs `uv lock --upgrade`; Renovate does the same every week. `make eval` runs the enhancement prompt on the documents of `apps/server/evals/docs/` with the LLM of `.env` and checks that fences, frontmatter, sections and containers come back unchanged. `make help` lists every target. `make lint` runs Ruff (rules in `apps/server/pyproject.toml`) and mypy. `make test` fails when coverage of `apps/server/src` drops under 85%. Pull requests run lint, type check, tests, a build and Trivy scan of the prod image (failing on fixable `CRITICAL` or `HIGH` findings), a gitleaks secret scan of their commits, and a dependency audit (`pip-audit` on the locked runtime dependencies) in CI; the audit also runs every Monday. CodeQL (default setup) scans Python and the workflows.
+`make setup` also installs the git hooks of `.pre-commit-config.yaml` (Ruff, file checks, gitleaks) with `uvx pre-commit install`. `make upgrade` runs `uv lock --upgrade`; Renovate does the same every week. `make eval` runs the enhancement prompt on the documents of `apps/server/evals/docs/` with the LLM of `.env` and checks that fences, frontmatter, sections and containers come back unchanged. `make help` lists every target. `make lint` runs Ruff (rules in `apps/server/pyproject.toml`), mypy and import-linter, which keeps `apps/server/src/domain` free of FastAPI, httpx, openai and the rest of `src`. `make test` fails when coverage of `apps/server/src` drops under 85%. Pull requests run lint, type check, tests, a build and Trivy scan of the prod image (failing on fixable `CRITICAL` or `HIGH` findings), a gitleaks secret scan of their commits, and a dependency audit (`pip-audit` on the locked runtime dependencies) in CI; the audit also runs every Monday. CodeQL (default setup) scans Python and the workflows.
 
 ## Security and limits
 

@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -11,6 +12,13 @@ class TokenUsage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+
+    @classmethod
+    def from_counts(cls, counts: Mapping[str, int]) -> "TokenUsage":
+        """From an artifact's usage, where a step without LLM call reports none."""
+        usage = cls()
+        usage.add(counts.get("prompt_tokens"), counts.get("completion_tokens"))
+        return usage
 
     def add(self, prompt: int | None, completion: int | None) -> None:
         """Count one call; a provider that reports nothing counts as zero."""

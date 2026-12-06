@@ -15,12 +15,8 @@ from src.routes.uploads import TextUpload, read_markdown_upload
 from src.schemas.format import DocumentRequest, DocumentResponse
 from src.schemas.translate import LANGUAGE_CODE_PATTERN
 from src.services.openai import OpenAIService
-from src.services.vitepress import (
-    FormatResult,
-    count_llm_chunks,
-    format_document,
-    iter_format_document,
-)
+from src.services.pipeline import format_document, iter_format_document
+from src.services.vitepress import FormatResult, count_llm_chunks
 
 router = APIRouter()
 

@@ -16,7 +16,7 @@ The alternatives considered:
 
 ## Decision
 
-Every input is extracted into one canonical `Document`; processing steps take a `Document` and produce an `Artifact`; exporters write an artifact out in one format. `Extractor`, `Processor` and `Exporter` are ports (`typing.Protocol`), implemented by plugins registered through `entry_points`. The domain imports no web framework, HTTP client or LLM SDK. A pipeline is a declarative, validated list of steps and exports.
+Every input is extracted into one canonical `Document`; processing steps take a `Document` and produce an `Artifact`; exporters write an artifact out in one format. `Extractor`, `Processor` and `Exporter` are ports (`typing.Protocol`), implemented by plugins listed in one registry (see the amendment below). The domain imports no web framework, HTTP client or LLM SDK. A pipeline is a declarative, validated list of steps and exports.
 
 The current behavior becomes plugins without changing the public routes: a `markdown` extractor, `vitepress-format`, `enhance` and `translate` processors, and a `vitepress` exporter ([#84](https://github.com/KevinDeBenedetti/doc-to-llm/issues/84)).
 
@@ -26,3 +26,7 @@ The current behavior becomes plugins without changing the public routes: a `mark
 - The `Document` model becomes the contract every plugin depends on: changing it is costly, so it starts small (the blocks defined in the repository's `GLOSSARY.md`) and grows by optional fields.
 - Markdown-specific steps (VitePress containers, frontmatter) must go through `Document.to_markdown()` or keep raw Markdown blocks, which adds a conversion the current code does not have.
 - Long pipelines lead to background jobs ([#86](https://github.com/KevinDeBenedetti/doc-to-llm/issues/86)): the request/response routes stay for short documents.
+
+## Amendment: an in-code registry first
+
+Plugins were to register through `entry_points`, but the server is not an installable package (`apps/server/pyproject.toml` has no build system), and every plugin ships with it. The built-in plugins are therefore listed in code, in `src/core/plugins.py`, which `GET /capabilities` reads ([#111](https://github.com/KevinDeBenedetti/doc-to-llm/issues/111)). Discovery through `entry_points` comes when a plugin ships outside the repository: then the registry also reads them, and the ports do not change.

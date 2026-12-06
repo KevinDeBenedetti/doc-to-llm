@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -7,8 +8,9 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from src.core.config import settings
+from src.domain.ports import ChatModel
 from src.services.concurrency import map_bounded
-from src.services.openai import OpenAIService, ProviderUnavailable, is_systemic
+from src.services.openai import ProviderUnavailable, is_systemic
 from src.services.prompts import fence, load_prompt
 from src.services.usage import TokenUsage
 
@@ -17,7 +19,22 @@ logger = logging.getLogger(__name__)
 # Size of the pieces sent to the AI, in characters. No overlap: each piece is
 # rewritten on its own and the results are joined, so shared text would repeat.
 CHUNK_SIZE = 3000
-MAX_TOKENS = 4000
+# The reply budget is estimated from the chunk in the same unit, without a
+# tokenizer: it must hold for any provider behind OPENAI_BASE_URL. Prose runs
+# at about 4 characters per token; 3 leaves room for code and accents. The
+# headroom covers what a reply adds (containers, a longer target language).
+CHARS_PER_TOKEN = 3
+REPLY_HEADROOM = 1000
+
+
+def reply_budget(chunk: str) -> int:
+    """The max_tokens of the reply to one chunk, rewritten or translated.
+
+    Derived from the chunk itself, not from CHUNK_SIZE: a fenced block longer
+    than CHUNK_SIZE is never cut, and a fixed cap would truncate its reply.
+    """
+    return math.ceil(len(chunk) / CHARS_PER_TOKEN) + REPLY_HEADROOM
+
 
 ENHANCE_PROMPT = load_prompt("enhance", "v1")
 
@@ -298,7 +315,7 @@ def count_llm_chunks(
 
 
 async def enhance_chunk(
-    service: OpenAIService,
+    service: ChatModel,
     chunk: str,
     usage: TokenUsage,
     language: str = DEFAULT_LANGUAGE,
@@ -314,7 +331,7 @@ async def enhance_chunk(
             {"role": "user", "content": user},
         ],
         temperature=0.3,
-        max_tokens=MAX_TOKENS,
+        max_tokens=reply_budget(chunk),
     )
     spent = response.get("usage") or {}
     usage.add(spent.get("prompt_tokens"), spent.get("completion_tokens"))
@@ -324,71 +341,16 @@ async def enhance_chunk(
     return choice["message"]["content"].strip()
 
 
-def _event(status: str, progress: float, message: str, **extra: Any) -> dict:
+def progress_event(status: str, progress: float, message: str, **extra: Any) -> dict:
     return {"status": status, "progress": progress, "message": message, **extra}
 
 
-def _preview(content: str) -> str:
+def content_preview(content: str) -> str:
     return content[:200] + "..." if len(content) > 200 else content
 
 
-async def iter_format_document(
-    service: OpenAIService,
-    content: str,
-    clean: bool = True,
-    enhance: bool = True,
-    language: str = DEFAULT_LANGUAGE,
-) -> AsyncGenerator[dict]:
-    """Run the format pipeline, yielding a progress event after each step.
-
-    The last event has the status "completed" and carries the result. Every
-    endpoint runs this one pipeline: the streaming ones forward the events, the
-    others keep the result (see `format_document`).
-    """
-    model_name = settings.openai_model or "AI"
-    warnings: list[str] = []
-    usage = TokenUsage()
-    yield _event("start", 0, f"Début du traitement du document avec {model_name}...")
-
-    if clean:
-        content = format_vitepress_markdown(content, language)
-        yield _event(
-            "vitepress_done",
-            30,
-            "Formatage VitePress terminé",
-            content_preview=_preview(content),
-        )
-        content = add_vitepress_utilities(content)
-        yield _event("utilities_done", 50, "Utilitaires VitePress ajoutés")
-
-    if enhance:
-        async for event in _iter_enhance(
-            service, content, model_name, warnings, usage, language
-        ):
-            if "enhanced_content" in event:
-                content = event["enhanced_content"]
-            yield event
-
-    yield _event("finalizing", 90, "Finalisation du document...")
-
-    sections = extract_sections(content)
-    word_count = len(content.split())
-    result = FormatResult(
-        formatted_content=content,
-        summary=f"Document formaté avec {model_name}: {len(sections)} sections et {word_count} mots",
-        word_count=word_count,
-        sections=sections,
-        warnings=warnings,
-        usage=asdict(usage),
-        prompt=ENHANCE_PROMPT.id if enhance else None,
-    )
-    yield _event(
-        "completed", 100, "Traitement terminé avec succès", result=asdict(result)
-    )
-
-
-async def _iter_enhance(
-    service: OpenAIService,
+async def iter_enhance(
+    service: ChatModel,
     content: str,
     model_name: str,
     warnings: list[str],
@@ -400,7 +362,9 @@ async def _iter_enhance(
     No health check first: an unreachable provider shows on the first call,
     which skips the pieces still pending.
     """
-    yield _event("ai_starting", 60, f"Amélioration avec {model_name} en cours...")
+    yield progress_event(
+        "ai_starting", 60, f"Amélioration avec {model_name} en cours..."
+    )
 
     chunks = split_into_chunks(content)
     enhanced_chunks = list(chunks)
@@ -421,7 +385,7 @@ async def _iter_enhance(
                 logger.error("AI provider refused, enhancement stopped", exc_info=error)
                 message = "Erreur du fournisseur AI, amélioration arrêtée"
                 warnings.append(message)
-                yield _event("ai_skipped", 85, message)
+                yield progress_event("ai_skipped", 85, message)
                 break
             if isinstance(error, ProviderUnavailable):
                 unavailable += 1
@@ -440,7 +404,7 @@ async def _iter_enhance(
             else:
                 enhanced_chunks[outcome.index] = outcome.value
             done += 1
-            yield _event(
+            yield progress_event(
                 "ai_processing",
                 60 + (done / len(chunks)) * 25,
                 f"Traitement {model_name}: {label}",
@@ -450,10 +414,10 @@ async def _iter_enhance(
         message = "Service AI non disponible, amélioration ignorée"
         warnings[:] = [w for w in warnings if "non disponible sur le" not in w]
         warnings.append(message)
-        yield _event("ai_skipped", 85, message)
+        yield progress_event("ai_skipped", 85, message)
     usage.log("Formatting", done, ENHANCE_PROMPT.id)
 
-    yield _event(
+    yield progress_event(
         "ai_done",
         85,
         f"Amélioration {model_name} terminée",
@@ -462,14 +426,14 @@ async def _iter_enhance(
 
 
 async def format_document(
-    service: OpenAIService,
+    service: ChatModel,
     content: str,
     clean: bool = True,
     enhance: bool = True,
     language: str = DEFAULT_LANGUAGE,
 ) -> FormatResult:
-    """Run the format pipeline and return its result."""
-    async for event in iter_format_document(service, content, clean, enhance, language):
-        if event["status"] == "completed":
-            return FormatResult(**event["result"])
-    raise RuntimeError("Format pipeline ended without a result")
+    """Run the format pipeline (`src/services/pipeline.py`) and return its result."""
+    # Imported here: the pipeline's plugins import this module.
+    from src.services import pipeline
+
+    return await pipeline.format_document(service, content, clean, enhance, language)

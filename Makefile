@@ -37,12 +37,13 @@ upgrade: ## Upgrade the locked server dependencies (Renovate does it weekly)
 	cd apps/server && \
 		uv lock --upgrade
 
-lint: ## Lint, format and type check the code
+lint: ## Lint, format, type check the code and check the import contracts
 	@echo "Linting code..."
 	cd apps/server && \
 		uv run ruff check --fix && \
 		uv run ruff format && \
-		uv run mypy
+		uv run mypy && \
+		uv run lint-imports
 
 test: ## Run the server tests
 	@echo "Running tests..."

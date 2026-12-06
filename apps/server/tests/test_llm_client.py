@@ -112,12 +112,23 @@ def test_failed_translation_chunk_keeps_its_source_and_warns(ai):
     assert result.warnings == ["Translation failed on chunk 6/10, source text kept"]
 
 
-def test_translation_replies_are_capped_like_formatting(ai):
-    from src.services.vitepress import MAX_TOKENS
+def test_translation_replies_are_capped_by_the_chunk_size(ai):
+    from src.services.vitepress import reply_budget
 
-    asyncio.run(TranslateService(ai).translate_markdown("Bonjour", "fr", "en"))
+    asyncio.run(TranslateService(ai).translate_markdown(TEN_CHUNKS, "fr", "en"))
 
-    assert ai.kwargs[0]["max_tokens"] == MAX_TOKENS
+    chunk = TEN_CHUNKS.split("\n\n")[0]
+    assert ai.kwargs[0]["max_tokens"] == reply_budget(chunk)
+
+
+def test_enhancement_replies_are_capped_by_the_chunk_size(ai):
+    from src.services.usage import TokenUsage
+    from src.services.vitepress import enhance_chunk, reply_budget
+
+    chunk = "Texte. " * 400
+    asyncio.run(enhance_chunk(ai, chunk, TokenUsage()))
+
+    assert ai.kwargs[0]["max_tokens"] == reply_budget(chunk)
 
 
 def test_provider_failure_during_translation_gets_503(client, ai):

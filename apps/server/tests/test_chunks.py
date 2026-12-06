@@ -123,3 +123,17 @@ def test_crlf_json_content_is_split_like_lf(client, ai):
     client.post("/format/doc/text", json={"content": crlf_sections(), "clean": False})
 
     assert len(ai.chunks) == 10
+
+
+def test_the_reply_budget_of_a_full_chunk_is_pinned():
+    # 3,000 characters at 3 characters per token, plus the headroom (#101).
+    assert vitepress.reply_budget("x" * 3000) == 2000
+
+
+def test_a_fenced_block_longer_than_a_chunk_gets_a_bigger_budget():
+    # Such a block is never cut, so a fixed cap would truncate its reply.
+    assert vitepress.reply_budget("x" * 12000) == 5000
+
+
+def test_the_budget_rounds_partial_tokens_up():
+    assert vitepress.reply_budget("x") == 1 + vitepress.REPLY_HEADROOM

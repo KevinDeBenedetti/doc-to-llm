@@ -50,3 +50,8 @@ jobs:
         working-directory: ./apps/server
         run: |
           uv run mypy
+
+      - name: Check the import contracts
+        working-directory: ./apps/server
+        run: |
+          uv run lint-imports
