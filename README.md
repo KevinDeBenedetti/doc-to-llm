@@ -29,7 +29,7 @@ Fill in `.env`:
 | Variable          | Required | Purpose                                                    |
 | ----------------- | -------- | ---------------------------------------------------------- |
 | `OPENAI_API_KEY`  | yes      | API key of the endpoint                                    |
-| `API_KEYS`        | yes      | Comma-separated keys clients send in `X-API-Key`; without one, every route but `/healthz` answers `401` |
+| `API_KEYS`        | yes      | Comma-separated keys clients send in `X-API-Key`; without one, every route answers `401` except `/healthz`, `/readyz` and the OpenAPI docs, which `ENV=prod` leaves out |
 | `ENV`             | no       | `dev` (default) or `prod`; `prod` refuses to start without `API_KEYS`, and the prod image sets it |
 | `OPENAI_BASE_URL` | no       | Endpoint URL; empty means `api.openai.com`                 |
 | `OPENAI_MODEL`    | no       | Model for enhancement, and the default for translation; `OPENAI_LLM_MODEL` is read when `OPENAI_MODEL` is unset or empty (`OPENAI_MODEL` wins when both have a value) |
