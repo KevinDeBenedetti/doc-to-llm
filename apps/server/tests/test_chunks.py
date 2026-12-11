@@ -32,12 +32,11 @@ def test_joining_the_chunks_gives_back_the_document():
     assert "\n\n".join(split_into_chunks(content)) == content
 
 
-def test_fenced_code_longer_than_a_chunk_stays_whole(monkeypatch):
-    monkeypatch.setattr(chunking, "CHUNK_SIZE", 200)
+def test_fenced_code_longer_than_a_chunk_stays_whole():
     code = "\n\n".join(f"line {n} " + "x" * 40 for n in range(10))
     content = f"# Code\n\nIntro\n\n```text\n{code}\n```\n\nAfter"
 
-    chunks = split_into_chunks(content)
+    chunks = split_into_chunks(content, max_chars=200)
 
     [code_chunk] = [c for c in chunks if "```" in c]
     assert fences(code_chunk) == 2
@@ -45,13 +44,12 @@ def test_fenced_code_longer_than_a_chunk_stays_whole(monkeypatch):
     assert "\n\n".join(chunks) == content
 
 
-def test_a_long_section_is_cut_at_paragraphs(monkeypatch):
-    monkeypatch.setattr(chunking, "CHUNK_SIZE", 100)
+def test_a_long_section_is_cut_at_paragraphs():
     content = "## Long\n\n" + "\n\n".join(
         f"Paragraph {n} " + "y" * 50 for n in range(5)
     )
 
-    chunks = split_into_chunks(content)
+    chunks = split_into_chunks(content, max_chars=100)
 
     assert len(chunks) == 5
     assert all(len(chunk) <= 100 for chunk in chunks)
@@ -88,24 +86,22 @@ def test_any_document_round_trips_and_no_chunk_cuts_a_fence(lines):
     assert all(fences(chunk) % 2 == 0 for chunk in chunks[:-1])
 
 
-def test_a_shorter_or_different_fence_inside_a_block_does_not_close_it(monkeypatch):
-    monkeypatch.setattr(chunking, "CHUNK_SIZE", 60)
+def test_a_shorter_or_different_fence_inside_a_block_does_not_close_it():
     # The ``` line opens nothing inside a ~~~ block: only ~~~ closes it.
     block = "~~~md\nExample:\n```js\n\n## Not a heading\n\n" + "z" * 40 + "\n~~~"
     content = "# Doc\n\n" + "w" * 50 + "\n\n" + block + "\n\nEnd"
 
-    chunks = split_into_chunks(content)
+    chunks = split_into_chunks(content, max_chars=60)
 
     assert any(block in chunk for chunk in chunks)
     assert "\n\n".join(chunks) == content
 
 
-def test_four_backtick_fence_holds_a_three_backtick_example(monkeypatch):
-    monkeypatch.setattr(chunking, "CHUNK_SIZE", 40)
+def test_four_backtick_fence_holds_a_three_backtick_example():
     block = "````md\n```\n\n## inside\n\n" + "u" * 30 + "\n````"
     content = "Intro " + "v" * 40 + "\n\n" + block
 
-    assert any(block in chunk for chunk in split_into_chunks(content))
+    assert any(block in chunk for chunk in split_into_chunks(content, max_chars=40))
 
 
 def crlf_sections():
