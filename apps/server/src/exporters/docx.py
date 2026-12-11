@@ -29,7 +29,7 @@ LIST_ITEM = re.compile(r"^(\s*)([-*+]|(\d+)[.)])\s+(.*)$")
 # A table row's cell separators: a pipe not escaped.
 CELL = re.compile(r"(?<!\\)\|")
 # Not allowed in XML 1.0: control characters but tab, newline and return.
-NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
+NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 MAX_LIST_DEPTH = 3
 CODE_STYLE = "Code"
 
