@@ -82,6 +82,14 @@ def test_fenced_code_is_left_unchanged():
     )
 
 
+def test_fenced_code_under_a_nested_list_item_is_left_unchanged():
+    content = "- one\n    - two\n\n        ```md\n        [x](y)\n        ```\n\n[x](y)"
+
+    assert format_vitepress_markdown(content) == (
+        "- one\n    - two\n\n        ```md\n        [x](y)\n        ```\n\n[x](y.md)"
+    )
+
+
 def test_frontmatter_key_inside_another_key_still_gets_default():
     content = "---\nxlastUpdated: 1\n---\nBody"
 

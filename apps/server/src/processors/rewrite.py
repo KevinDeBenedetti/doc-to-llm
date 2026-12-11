@@ -28,7 +28,7 @@ from src.markdown.chunking import (
     reply_budget,
     split_into_chunks,
 )
-from src.markdown.structure import code_flags
+from src.markdown.structure import FENCE, code_flags
 from src.schemas.translate import LanguageCode
 from src.services.concurrency import map_bounded
 from src.services.openai import ProviderUnavailable, is_systemic
@@ -56,7 +56,6 @@ LENGTH_RULES: dict[Length, str] = {
 ATX_HEADING = re.compile(r"^(?: {0,3}|\s*(?:[-*+]|\d+[.)])\s+)(#{1,6})(?:\s|$)")
 # The line under a setext heading.
 SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)\s*$")
-FENCE_LINE = re.compile(r"^\s*(?:`{3,}|~{3,})")
 # Some freedom of wording, less than a translation (0.6).
 TEMPERATURE = 0.5
 
@@ -104,7 +103,7 @@ def _code_blocks(lines: list[str], code: list[bool]) -> list[str]:
         blocks[-1].append(line)
     contents = []
     for block in blocks:
-        body = "\n".join(line.rstrip() for line in block if not FENCE_LINE.match(line))
+        body = "\n".join(line.rstrip() for line in block if not FENCE.match(line))
         contents.append(textwrap.dedent(body).strip("\n"))
     return contents
 
