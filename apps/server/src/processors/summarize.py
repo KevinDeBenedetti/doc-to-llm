@@ -23,11 +23,11 @@ from src.extractors.markup import escape
 from src.markdown.chunking import (
     CHARS_PER_TOKEN,
     CHUNK_SIZE,
+    chunk_document,
     fits_one_call,
     reply_budget,
 )
 from src.markdown.structure import code_flags
-from src.processors.chunk import chunk_document
 from src.schemas.translate import LanguageCode
 from src.services.concurrency import map_bounded
 from src.services.prompts import fence, load_prompt

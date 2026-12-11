@@ -1,8 +1,9 @@
 from hypothesis import given
 from hypothesis import strategies as st
 
+from src.domain.document import Block
 from src.markdown import chunking
-from src.markdown.chunking import split_into_chunks
+from src.markdown.chunking import rewrite_chunks, split_into_chunks
 
 
 def section(i, code_lines=3):
@@ -137,3 +138,20 @@ def test_a_fenced_block_longer_than_a_chunk_gets_a_bigger_budget():
 
 def test_the_budget_rounds_partial_tokens_up():
     assert chunking.reply_budget("x") == 1 + chunking.REPLY_HEADROOM
+
+
+def test_a_rewrite_chunk_carries_its_pages_and_heading_path():
+    blocks = [
+        Block(kind="heading", text="Guide", level=1, markdown="# Guide", page=1),
+        Block(kind="paragraph", text="Intro.", markdown="Intro.", page=1),
+        Block(kind="heading", text="Install", level=2, markdown="## Install", page=2),
+        Block(kind="paragraph", text="x" * 50, markdown="x" * 50, page=3),
+    ]
+
+    chunks = rewrite_chunks(blocks, 40)
+
+    assert [(c.text, c.pages, c.headings) for c in chunks] == [
+        # The short section packs with the next heading, as the text cutter does.
+        ("# Guide\n\nIntro.\n\n## Install", (1, 2), ("Guide",)),
+        ("x" * 50, (3,), ("Guide", "Install")),
+    ]
