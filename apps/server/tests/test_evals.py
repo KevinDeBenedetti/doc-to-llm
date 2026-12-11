@@ -14,7 +14,7 @@ from evals.run import (
     sections_kept,
 )
 from evals.summaries import evaluate as evaluate_summaries
-from src.services.vitepress import CHUNK_SIZE, split_into_chunks
+from src.markdown.chunking import CHUNK_SIZE, split_into_chunks
 
 DOC = "---\ntitle: T\n---\n# T\n\n```sh\nmake\n```\n\n::: tip\nx\n:::"
 

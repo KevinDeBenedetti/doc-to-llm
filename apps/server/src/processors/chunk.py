@@ -14,7 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.domain.document import Block, Document
 from src.domain.ports import Artifact, RunContext, params_of
-from src.services.vitepress import CHARS_PER_TOKEN, CHUNK_SIZE
+from src.markdown.chunking import CHARS_PER_TOKEN, CHUNK_SIZE
+from src.markdown.structure import code_flags
 
 # Between blocks, as Document.to_markdown joins them.
 SEPARATOR = "\n\n"
@@ -23,8 +24,6 @@ SEPARATOR = "\n\n"
 # written without spaces (U+3002, U+FF01, U+FF1F) end a sentence on their own.
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[\u3002\uff01\uff1f])")
 SPACE = re.compile(r"\s+")
-# A fence line, at any indentation.
-FENCE = re.compile(r"\s*(`{3,}|~{3,})")
 
 # Start and end of a piece in a text, the separators around it left out.
 Span = tuple[int, int]
@@ -46,38 +45,11 @@ class _Line:
     kind: LineKind
 
 
-def _code_flags(
-    lines: list[str], opened: str | None = None
-) -> tuple[list[bool], str | None]:
-    """Which lines are fenced code, and the fence still open after them.
-
-    As `code_lines`, but a fence counts at any indentation: one under a nested
-    list item sits 4 spaces or more in, past the 3 spaces `code_lines` allows.
-    """
-    flags = []
-    for line in lines:
-        match = FENCE.match(line)
-        if opened is None:
-            if match:
-                opened = match.group(1)
-            flags.append(opened is not None)
-            continue
-        flags.append(True)
-        marker = match.group(1) if match else ""
-        if (
-            marker[:1] == opened[0]
-            and len(marker) >= len(opened)
-            and line.strip() == marker
-        ):
-            opened = None
-    return flags, opened
-
-
 def _lines(text: str) -> list[_Line]:
     raw = text.split("\n")
     lines = []
     start = 0
-    for line, in_code in zip(raw, _code_flags(raw)[0], strict=True):
+    for line, in_code in zip(raw, code_flags(raw)[0], strict=True):
         kind: LineKind
         if in_code:
             kind = "code"
@@ -194,7 +166,7 @@ def _fence_groups(blocks: list[Block]) -> list[list[Block]]:
             groups.append([block])
         else:
             groups[-1].append(block)
-        opened = _code_flags(block.to_markdown().split("\n"), opened)[1]
+        opened = code_flags(block.to_markdown().split("\n"), opened)[1]
     return groups
 
 

@@ -1,7 +1,4 @@
-from src.services.vitepress import (
-    add_vitepress_utilities,
-    extract_sections,
-)
+from src.services.vitepress import add_vitepress_utilities, extract_sections
 
 
 def test_utilities_add_frontmatter_and_toc_when_missing():

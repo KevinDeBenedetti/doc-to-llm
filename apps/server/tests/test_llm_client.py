@@ -113,7 +113,7 @@ def test_failed_translation_chunk_keeps_its_source_and_warns(ai):
 
 
 def test_translation_replies_are_capped_by_the_chunk_size(ai):
-    from src.services.vitepress import reply_budget
+    from src.markdown.chunking import reply_budget
 
     asyncio.run(TranslateService(ai).translate_markdown(TEN_CHUNKS, "fr", "en"))
 
@@ -122,8 +122,9 @@ def test_translation_replies_are_capped_by_the_chunk_size(ai):
 
 
 def test_enhancement_replies_are_capped_by_the_chunk_size(ai):
+    from src.markdown.chunking import reply_budget
     from src.services.usage import TokenUsage
-    from src.services.vitepress import enhance_chunk, reply_budget
+    from src.services.vitepress import enhance_chunk
 
     chunk = "Texte. " * 400
     asyncio.run(enhance_chunk(ai, chunk, TokenUsage()))

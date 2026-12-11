@@ -102,3 +102,22 @@ forbidden_modules = [
     "langchain_core",
     "langchain_openai",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Markdown structure and chunking import only the domain"
+type = "forbidden"
+source_modules = ["src.markdown"]
+forbidden_modules = [
+    "src.core",
+    "src.exporters",
+    "src.extractors",
+    "src.processors",
+    "src.routes",
+    "src.schemas",
+    "src.services",
+    "fastapi",
+    "starlette",
+    "httpx",
+    "openai",
+    "opentelemetry",
+]

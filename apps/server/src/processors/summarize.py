@@ -20,18 +20,19 @@ from src.domain.document import Document
 from src.domain.ports import Artifact, ChatModel, RunContext, params_of
 from src.extractors.markdown import markdown_document
 from src.extractors.markup import escape
-from src.processors.chunk import _code_flags, chunk_document
-from src.schemas.translate import LanguageCode
-from src.services.concurrency import map_bounded
-from src.services.prompts import fence, load_prompt
-from src.services.structured import ask_for_json, json_call_tokens, parse_reply
-from src.services.usage import TokenUsage
-from src.services.vitepress import (
+from src.markdown.chunking import (
     CHARS_PER_TOKEN,
     CHUNK_SIZE,
     fits_one_call,
     reply_budget,
 )
+from src.markdown.structure import code_flags
+from src.processors.chunk import chunk_document
+from src.schemas.translate import LanguageCode
+from src.services.concurrency import map_bounded
+from src.services.prompts import fence, load_prompt
+from src.services.structured import ask_for_json, json_call_tokens, parse_reply
+from src.services.usage import TokenUsage
 
 SUMMARIZE_PROMPT = load_prompt("summarize", "v1")
 
@@ -95,7 +96,7 @@ def _parts(doc: Document) -> list[_Part]:
         raw = chunk["text"].split("\n")
         lines = {
             line.strip()
-            for line, code in zip(raw, _code_flags(raw)[0], strict=True)
+            for line, code in zip(raw, code_flags(raw)[0], strict=True)
             if not code
         }
         inside = [h.text for h in headings if h.to_markdown().strip() in lines]

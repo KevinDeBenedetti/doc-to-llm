@@ -17,10 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from evals.summaries import evaluate as evaluate_summaries
+from src.markdown.structure import code_lines
 from src.processors.summarize import SUMMARIZE_PROMPT
 from src.services.openai import OpenAIService
 from src.services.pipeline import format_document
-from src.services.vitepress import ENHANCE_PROMPT, code_lines, split_frontmatter
+from src.services.vitepress import ENHANCE_PROMPT, split_frontmatter
 
 DOCS_DIR = Path(__file__).parent / "docs"
 

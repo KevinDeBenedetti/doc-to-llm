@@ -22,18 +22,18 @@ from src.core.telemetry import traced_completion
 from src.domain.document import Document
 from src.domain.ports import Artifact, ChatModel, RunContext, params_of
 from src.extractors.markdown import markdown_document
-from src.processors.chunk import _code_flags
-from src.schemas.translate import LanguageCode
-from src.services.concurrency import map_bounded
-from src.services.openai import ProviderUnavailable, is_systemic
-from src.services.prompts import fence, load_prompt, unfence
-from src.services.usage import TokenUsage
-from src.services.vitepress import (
+from src.markdown.chunking import (
     CHARS_PER_TOKEN,
     estimate_chunk_tokens,
     reply_budget,
     split_into_chunks,
 )
+from src.markdown.structure import code_flags
+from src.schemas.translate import LanguageCode
+from src.services.concurrency import map_bounded
+from src.services.openai import ProviderUnavailable, is_systemic
+from src.services.prompts import fence, load_prompt, unfence
+from src.services.usage import TokenUsage
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,7 @@ def structure_problem(before: str, after: str) -> str | None:
     Headings may be reworded; code blocks may not change at all.
     """
     old, new = before.split("\n"), after.split("\n")
-    old_code, new_code = _code_flags(old)[0], _code_flags(new)[0]
+    old_code, new_code = code_flags(old)[0], code_flags(new)[0]
     code_before, code_after = _code_blocks(old, old_code), _code_blocks(new, new_code)
     if len(code_after) != len(code_before):
         return "added or removed a code block"

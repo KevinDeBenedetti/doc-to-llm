@@ -25,16 +25,16 @@ from referencing.jsonschema import DRAFT202012
 from src.core.config import settings
 from src.domain.document import Document
 from src.domain.ports import Artifact, ChatModel, RunContext, params_of
-from src.services.concurrency import map_bounded
-from src.services.prompts import fence, load_prompt
-from src.services.structured import ask_for_json, json_call_tokens, parse_json
-from src.services.usage import TokenUsage
-from src.services.vitepress import (
+from src.markdown.chunking import (
     CHARS_PER_TOKEN,
     fits_one_call,
     reply_budget,
     split_into_chunks,
 )
+from src.services.concurrency import map_bounded
+from src.services.prompts import fence, load_prompt
+from src.services.structured import ask_for_json, json_call_tokens, parse_json
+from src.services.usage import TokenUsage
 
 EXTRACT_PROMPT = load_prompt("extract", "v1")
 
