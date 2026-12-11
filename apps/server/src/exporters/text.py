@@ -13,6 +13,7 @@ import re
 from src.domain.document import Block
 from src.domain.ports import Artifact
 from src.exporters.markdown import require_document
+from src.markdown.structure import FENCE
 
 # A link's target may hold one level of parentheses: foo_(bar).
 LINK = re.compile(r"!?\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*\)")
@@ -28,7 +29,6 @@ EMPHASIS = re.compile(
 )
 ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|~>])")
 QUOTE = re.compile(r"^\s*(?:>\s?)+")
-FENCE = re.compile(r"\s*(`{3,}|~{3,})")
 TABLE_RULE = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*")
 THEMATIC_BREAK = re.compile(r"\s*([-*_])(\s*\1){2,}\s*")
 
