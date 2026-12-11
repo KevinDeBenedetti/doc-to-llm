@@ -29,13 +29,13 @@ def reply_budget(chunk: str) -> int:
     return math.ceil(len(chunk) / CHARS_PER_TOKEN) + REPLY_HEADROOM
 
 
-def fits_one_call(text: str) -> bool:
+def fits_one_call(text: str, max_chars: int = CHUNK_SIZE) -> bool:
     """Whether one call takes the whole of `text`: one chunk's size at most.
 
     How a step that can map-reduce (summarize, extract) reads "the document
     fits one reply budget": one chunk is what a reply budget is sized for.
     """
-    return len(text) <= CHUNK_SIZE
+    return len(text) <= max_chars
 
 
 def estimate_chunk_tokens(
@@ -125,14 +125,12 @@ def rewrite_chunks(blocks: list[Block], max_chars: int) -> list[Chunk]:
     ]
 
 
-def split_into_chunks(content: str) -> list[str]:
+def split_into_chunks(content: str, max_chars: int = CHUNK_SIZE) -> list[str]:
     """The chunks of a Markdown text to rewrite one by one, as `rewrite_chunks`.
 
     For the steps that still work on Markdown text rather than on a document.
     """
-    return [
-        chunk.text for chunk in rewrite_chunks(markdown_blocks(content), CHUNK_SIZE)
-    ]
+    return [chunk.text for chunk in rewrite_chunks(markdown_blocks(content), max_chars)]
 
 
 # The map policy: a heading starts a chunk, a block too long is cut.
