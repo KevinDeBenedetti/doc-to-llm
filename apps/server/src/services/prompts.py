@@ -13,10 +13,10 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 
-OPEN_FENCE = "<document>"
-CLOSE_FENCE = "</document>"
 # Any spelling a model might read as the closing tag: case, inner spaces.
 CLOSING_TAG = re.compile(r"<\s*/\s*document\s*>", re.IGNORECASE)
+# Either document tag, as fenced data other than the document escapes it.
+DOCUMENT_TAG = re.compile(r"<(\s*/?\s*document\s*>)", re.IGNORECASE)
 
 # Plain text, not HTML: no autoescape. StrictUndefined: a missing variable
 # fails the render instead of leaving a hole in the prompt.
@@ -57,13 +57,19 @@ def load_prompt(name: str, version: str) -> Prompt:
     return Prompt(name, version)
 
 
-def fence(content: str) -> str:
-    """Wrap a document in the fence, so its text cannot pass for instructions.
+def fence(content: str, tag: str = "document") -> str:
+    """Wrap `content` in `<tag>` tags, so its text cannot pass for instructions.
 
-    A closing tag inside the document is escaped: it cannot end the fence early.
+    A closing tag inside it is escaped: it cannot end the fence early. Data
+    fenced under another tag (a rewrite's audience) also has its document
+    tags escaped: it cannot open a document of its own. The prompt's system
+    message says what each tag holds.
     """
-    escaped = CLOSING_TAG.sub("<\\/document>", content)
-    return f"{OPEN_FENCE}\n{escaped}\n{CLOSE_FENCE}"
+    closing = re.compile(rf"<\s*/\s*{re.escape(tag)}\s*>", re.IGNORECASE)
+    escaped = closing.sub(lambda _: f"<\\/{tag}>", content)
+    if tag != "document":
+        escaped = DOCUMENT_TAG.sub(lambda m: "<\\" + m.group(1), escaped)
+    return f"<{tag}>\n{escaped}\n</{tag}>"
 
 
 # The fence's tags as a model may echo them around its whole reply, on their

@@ -1,12 +1,15 @@
+import asyncio
 import io
 import json
 import logging
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 import main
 from src.core.logger import JsonFormatter, RequestIdFilter
+from src.services.jobs import JobService
 
 
 @pytest.fixture
@@ -88,6 +91,48 @@ def test_access_line_has_route_status_and_duration(client, ai, json_logs):
     assert access[0]["route"] == "POST /format/doc/text"
     assert access[0]["status"] == 200
     assert access[0]["duration_ms"] >= 0
+
+
+def start_a_job(client):
+    upload = client.post("/documents", files={"file": ("guide.md", b"# Guide")})
+    pipeline = {"steps": [], "exports": ["vitepress"]}
+    return client.post(
+        "/jobs",
+        json={"document_id": upload.json()["document_id"], "pipeline": pipeline},
+    ).json()["job_id"]
+
+
+def test_access_line_names_the_route_of_a_path_with_an_id(jobs_client, json_logs):
+    job_id = start_a_job(jobs_client)
+
+    jobs_client.get(f"/jobs/{job_id}")
+    jobs_client.get(f"/jobs/{job_id}", headers={"X-API-Key": "wrong-key"})
+
+    reads = [
+        (line["route"], line["status"])
+        for line in json_logs()
+        if line["logger"] == "access" and line["route"].startswith("GET")
+    ]
+    assert reads == [("GET /jobs/{job_id}", 200), ("GET /jobs/{job_id}", 401)]
+
+
+def test_a_new_job_is_logged_answered_before_it_ends(
+    jobs_client, json_logs, monkeypatch
+):
+    async def slow_job(self, job_id, llm):
+        await asyncio.sleep(0.2)
+        logging.getLogger("tests.job").info("job ended")
+
+    monkeypatch.setattr(JobService, "run", slow_job)
+
+    start_a_job(jobs_client)
+
+    deadline = time.monotonic() + 5
+    while not any(line["msg"] == "job ended" for line in json_logs()):
+        assert time.monotonic() < deadline, "the job never ended"
+        time.sleep(0.01)
+    messages = [line["msg"] for line in json_logs()]
+    assert messages.index("POST /jobs 202") < messages.index("job ended")
 
 
 @pytest.mark.parametrize("given", ["x" * 200, "bad id\nforged line", ""])

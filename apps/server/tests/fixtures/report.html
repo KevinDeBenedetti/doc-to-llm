@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!-- The report of tests/test_pdf_extractor.py, for a check by hand against a
+     PDF an office suite made (no office suite runs in the tests):
+     soffice --headless --convert-to pdf report.html
+     then upload report.pdf and run a job exporting `markdown`. -->
+<html><head><meta charset="utf-8"><title>Annual report</title></head>
+<body>
+<h1>Annual report</h1>
+<p>Sales grew in every region this year. The team opened two new offices and hired twelve people.</p>
+<h2>Results by region</h2>
+<table border="1">
+<tr><th>Region</th><th>Sales</th></tr>
+<tr><td>North</td><td>120</td></tr>
+<tr><td>South</td><td>95</td></tr>
+</table>
+<h2 style="page-break-before: always">Outlook</h2>
+<p>Next year the company plans to enter two more markets.</p>
+</body></html>

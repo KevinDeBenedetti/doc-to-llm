@@ -50,6 +50,6 @@ test: ## Run the server tests
 	cd apps/server && \
 		uv run pytest
 
-eval: ## Check that enhancement keeps the structure of evals/docs (calls the LLM of .env)
+eval: ## Check the prompts' replies on evals/docs (calls the LLM of .env, else of the environment)
 	cd apps/server && \
-		uv run --env-file ../../.env python -m evals.run
+		uv run $(if $(wildcard .env),--env-file ../../.env) python -m evals.run

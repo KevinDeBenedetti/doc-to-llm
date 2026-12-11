@@ -11,6 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from src.core.telemetry import count_error
+
 # The code of an HTTPException raised without one, by status.
 DEFAULT_CODES = {
     400: "bad_request",
@@ -45,6 +47,7 @@ def error_response(
     detail: object,
     headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
+    count_error(code, status_code)
     return JSONResponse(
         status_code=status_code,
         content={"code": code, "detail": jsonable_encoder(detail)},

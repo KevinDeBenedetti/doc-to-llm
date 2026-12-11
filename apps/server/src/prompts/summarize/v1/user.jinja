@@ -1,0 +1,7 @@
+{% if stage == "merge" %}Merge the partial summaries below, each of one part of the same document in reading order, into one summary of the whole document. Each partial summary lists its points with their pages and sections: keep the citations of the points you keep.{% else %}Summarize the document below.{% endif %}
+Style: {{ style_rule }}
+Write in the language with code {{ language }}, the summary and its points together in at most {{ max_words }} words.
+Pages: {{ pages }}
+Sections: {{ sections }}
+
+{{ document }}

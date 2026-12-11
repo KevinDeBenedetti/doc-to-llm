@@ -23,6 +23,19 @@ PROTECTED = [
             "data": {"source_language": "en", "target_language": "fr"},
         },
     ),
+    ("post", "/documents", {"files": md_file()}),
+    (
+        "post",
+        "/jobs",
+        {
+            "json": {
+                "document_id": "x",
+                "pipeline": {"steps": [], "exports": ["vitepress"]},
+            }
+        },
+    ),
+    ("get", "/jobs/x", {}),
+    ("get", "/jobs/x/outputs/vitepress", {}),
 ]
 
 

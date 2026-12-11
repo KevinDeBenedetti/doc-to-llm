@@ -1,0 +1,50 @@
+{
+ "title": "Guide",
+ "language": "",
+ "paragraphs": [
+  [
+   "Heading 1",
+   "Guide quick"
+  ],
+  [
+   "Normal",
+   "Intro with bold, emphasis, code, a link and old text, keeping snake_case and 2 * 3."
+  ],
+  [
+   "List Bullet",
+   "First item"
+  ],
+  [
+   "List Bullet",
+   "Second with a link"
+  ],
+  [
+   "Quote",
+   "A quote."
+  ],
+  [
+   "Code",
+   "print(\"hi\")"
+  ],
+  [
+   "Normal",
+   "[Image: A diagram]"
+  ],
+  [
+   "Code",
+   "E = mc^2"
+  ]
+ ],
+ "tables": [
+  [
+   [
+    "Name",
+    "Value"
+   ],
+   [
+    "a",
+    "1"
+   ]
+  ]
+ ]
+}

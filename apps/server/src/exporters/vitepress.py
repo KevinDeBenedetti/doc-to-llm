@@ -1,13 +1,7 @@
-"""The `vitepress` exporter: the document as UTF-8 Markdown."""
+"""The `vitepress` exporter: the `markdown` export, under the name it had first."""
 
-from src.domain.ports import Artifact
+from src.exporters.markdown import MarkdownExporter
 
 
-class VitePressExporter:
+class VitePressExporter(MarkdownExporter):
     format = "vitepress"
-    media_type = "text/markdown; charset=utf-8"
-
-    def export(self, artifact: Artifact) -> bytes:
-        if artifact.document is None:
-            raise ValueError("The vitepress export needs a document")
-        return artifact.document.to_markdown().encode("utf-8")

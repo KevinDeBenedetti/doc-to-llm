@@ -10,7 +10,14 @@ from src.domain.ports import Artifact, RunContext, params_of
 from src.extractors.markdown import markdown_document
 from src.schemas.translate import LanguageCode
 from src.services.usage import TokenUsage
-from src.services.vitepress import DEFAULT_LANGUAGE, ENHANCE_PROMPT, iter_enhance
+from src.services.vitepress import (
+    DEFAULT_LANGUAGE,
+    ENHANCE_PROMPT,
+    enhance_prompt,
+    estimate_chunk_tokens,
+    iter_enhance,
+    split_into_chunks,
+)
 
 
 class EnhanceParams(BaseModel):
@@ -20,6 +27,14 @@ class EnhanceParams(BaseModel):
 class Enhance:
     name = "enhance"
     params_model = EnhanceParams
+
+    def estimate_tokens(self, doc: Document, params: BaseModel) -> int:
+        """The most one run on `doc` spends: each chunk's prompt and reply."""
+        params = params_of(params, EnhanceParams)
+        return estimate_chunk_tokens(
+            split_into_chunks(doc.to_markdown()),
+            lambda chunk: enhance_prompt(chunk, params.language),
+        )
 
     async def run(self, doc: Document, params: BaseModel, ctx: RunContext) -> Artifact:
         params = params_of(params, EnhanceParams)

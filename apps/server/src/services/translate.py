@@ -3,6 +3,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 
 from src.core.config import settings
+from src.core.telemetry import traced_completion
 from src.domain.ports import ChatModel
 from src.services.concurrency import map_bounded
 from src.services.openai import ProviderUnavailable, is_systemic
@@ -13,6 +14,17 @@ from src.services.vitepress import reply_budget, split_into_chunks
 logger = logging.getLogger(__name__)
 
 TRANSLATE_PROMPT = load_prompt("translate", "v1")
+
+
+def translate_prompt(
+    chunk: str, source_language: str, target_language: str
+) -> tuple[str, str]:
+    """The system and user messages that ask the LLM to translate `chunk`."""
+    return TRANSLATE_PROMPT.render(
+        source_language=source_language,
+        target_language=target_language,
+        document=fence(chunk),
+    )
 
 
 @dataclass
@@ -37,12 +49,10 @@ class TranslateService:
         self, chunk: str, source_language: str, target_language: str, usage: TokenUsage
     ) -> str | None:
         """Translate one chunk; None when the token limit cut the reply."""
-        system, user = TRANSLATE_PROMPT.render(
-            source_language=source_language,
-            target_language=target_language,
-            document=fence(chunk),
-        )
-        response = await self.service.chat_completion(
+        system, user = translate_prompt(chunk, source_language, target_language)
+        response = await traced_completion(
+            self.service,
+            TRANSLATE_PROMPT.id,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},

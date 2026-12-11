@@ -1,0 +1,4 @@
+{"index": 0, "text": "# Guide *quick*\n\nIntro with **bold**, _emphasis_, `code`, a [link](https://example.com) and ~~old~~", "chars": 99, "tokens_estimate": 33, "headings": ["Guide *quick*"], "pages": []}
+{"index": 1, "text": "text, keeping snake_case and 2 * 3.\n\n- First item\n- Second with [a link](https://example.com/b)", "chars": 95, "tokens_estimate": 32, "headings": ["Guide *quick*"], "pages": []}
+{"index": 2, "text": "> A quote.\n\n| Name | Value |\n|------|-------|\n| a    | 1     |\n\n```python\nprint(\"hi\")\n```", "chars": 89, "tokens_estimate": 30, "headings": ["Guide *quick*"], "pages": []}
+{"index": 3, "text": "![A diagram](diagram.png)\n\n$$\nE = mc^2\n$$\n", "chars": 42, "tokens_estimate": 14, "headings": ["Guide *quick*"], "pages": []}
