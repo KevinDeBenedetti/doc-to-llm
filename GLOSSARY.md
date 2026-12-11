@@ -10,7 +10,7 @@ _Avoid_: file (the upload is a file; the document is its content), page (a page 
 
 ## Block
 
-One structural element of a document, in reading order: a heading, paragraph, list, table, code block, image or formula, with where it came from (page).
+One structural element of a document, in reading order: a heading, paragraph, list, table, code block, image or formula, with where it came from (a page, or a page range).
 
 _Avoid_: chunk (a chunk is cut to a size, a block follows the document's structure), node.
 
