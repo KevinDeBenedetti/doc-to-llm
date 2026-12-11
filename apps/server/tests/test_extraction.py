@@ -63,6 +63,20 @@ def test_a_markdown_upload_becomes_a_document_of_its_blocks():
     ]
 
 
+def test_a_markdown_upload_with_crlf_line_endings_keeps_its_blocks():
+    doc = extract(
+        b"# Guide\r\n\r\nSome text.\r\n\r\n- one\r\n- two\r\n",
+        "guide.md",
+        MarkdownExtractor(),
+    )
+
+    assert [(block.kind, block.text) for block in doc.blocks] == [
+        ("heading", "Guide"),
+        ("paragraph", "Some text."),
+        ("list", "- one\n- two"),
+    ]
+
+
 def test_a_type_no_extractor_reads_is_refused():
     with pytest.raises(UnsupportedType, match="application/pdf"):
         extract(PDF_BYTES, "report.pdf", MarkdownExtractor())
