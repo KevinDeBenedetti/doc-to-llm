@@ -3,11 +3,7 @@ from typing import Annotated
 from pydantic import AfterValidator
 
 from src.core.config import settings
-
-
-def normalize_newlines(content: str) -> str:
-    """CRLF and CR line endings become LF: chunks are cut at blank lines."""
-    return content.replace("\r\n", "\n").replace("\r", "\n")
+from src.extractors.markdown import normalize_newlines
 
 
 def _check_length(content: str) -> str:

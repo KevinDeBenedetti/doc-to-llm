@@ -13,6 +13,11 @@ HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
 LIST_ITEM = re.compile(r"([-*+]|\d+[.)])\s")
 
 
+def normalize_newlines(content: str) -> str:
+    """CRLF and CR line endings become LF: blocks and chunks split at blank lines."""
+    return content.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _kind(first: str) -> tuple[BlockKind, int | None]:
     line = first.lstrip(" ")
     if heading := HEADING.match(line):
@@ -79,6 +84,7 @@ class MarkdownExtractor:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             raise ExtractionError("The document must be UTF-8 encoded") from None
+        text = normalize_newlines(text)
         source = SourceInfo(
             filename=options.filename or "document.md",
             mime=MIME_TYPE,
