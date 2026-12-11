@@ -47,7 +47,10 @@ markdownish = st.lists(
     st.sampled_from(
         ["", "", " ", "# H", "## H2", "text", "- item", "```", "~~~", "|a|"]
     )
-    | st.text(alphabet=st.characters(exclude_characters="\r"), max_size=8),
+    # An upload is UTF-8 bytes: no lone surrogate, which UTF-8 cannot encode.
+    | st.text(
+        alphabet=st.characters(codec="utf-8", exclude_characters="\r"), max_size=8
+    ),
     max_size=30,
 ).map("\n".join)
 
@@ -177,8 +180,8 @@ def test_registry_resolves_a_spec_with_validated_params():
 @pytest.mark.parametrize(
     "spec",
     [
-        {"steps": [{"processor": "summarize"}], "exports": ["vitepress"]},
-        {"steps": [{"processor": "enhance"}], "exports": ["docx"]},
+        {"steps": [{"processor": "classify"}], "exports": ["vitepress"]},
+        {"steps": [{"processor": "enhance"}], "exports": ["pdf"]},
     ],
 )
 def test_registry_refuses_unknown_plugins(spec):
@@ -200,8 +203,9 @@ def test_registry_refuses_invalid_params():
 
 def test_registry_finds_extractors_by_mime_type():
     assert PLUGINS.extractor_for("text/markdown").name == "markdown"
+    assert PLUGINS.extractor_for("application/pdf").name == "pdf"
     with pytest.raises(UnknownPlugin):
-        PLUGINS.extractor_for("application/pdf")
+        PLUGINS.extractor_for("application/zip")
 
 
 def test_registry_refuses_two_plugins_with_one_name():
@@ -218,12 +222,24 @@ def test_capabilities_route_lists_the_migrated_plugins(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert [e["name"] for e in body["extractors"]] == ["markdown"]
+    assert [e["name"] for e in body["extractors"]] == [
+        "markdown",
+        "pdf",
+        "docx",
+        "pptx",
+        "xlsx",
+        "html",
+    ]
+    assert body["extractors"][1]["mime_types"] == ["application/pdf"]
     assert "text/markdown" in body["extractors"][0]["mime_types"]
     assert [p["name"] for p in body["processors"]] == [
         "vitepress-format",
         "enhance",
         "translate",
+        "chunk",
+        "summarize",
+        "rewrite",
+        "extract",
     ]
     translate = body["processors"][2]
     assert set(translate["params"]["required"]) == {
@@ -231,7 +247,16 @@ def test_capabilities_route_lists_the_migrated_plugins(client):
         "target_language",
     }
     assert body["exporters"] == [
-        {"format": "vitepress", "media_type": "text/markdown; charset=utf-8"}
+        {"format": "vitepress", "media_type": "text/markdown; charset=utf-8"},
+        {"format": "markdown", "media_type": "text/markdown; charset=utf-8"},
+        {"format": "text", "media_type": "text/plain; charset=utf-8"},
+        {"format": "json", "media_type": "application/json"},
+        {"format": "jsonl", "media_type": "application/x-ndjson"},
+        {"format": "html", "media_type": "text/html; charset=utf-8"},
+        {
+            "format": "docx",
+            "media_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
     ]
 
 

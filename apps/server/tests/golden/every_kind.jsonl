@@ -1,0 +1,8 @@
+{"kind": "heading", "text": "Guide *quick*", "level": 1, "page": null}
+{"kind": "paragraph", "text": "Intro with **bold**, _emphasis_, `code`, a [link](https://example.com) and ~~old~~ text, keeping snake_case and 2 * 3.", "level": null, "page": null}
+{"kind": "list", "text": "- First item\n- Second with [a link](https://example.com/b)", "level": null, "page": null}
+{"kind": "paragraph", "text": "> A quote.", "level": null, "page": null}
+{"kind": "table", "text": "| Name | Value |\n|------|-------|\n| a    | 1     |", "level": null, "page": null}
+{"kind": "code", "text": "```python\nprint(\"hi\")\n```", "level": null, "page": null}
+{"kind": "image", "text": "![A diagram](diagram.png)", "level": null, "page": null}
+{"kind": "formula", "text": "$$\nE = mc^2\n$$", "level": null, "page": null}

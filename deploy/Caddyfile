@@ -1,0 +1,25 @@
+# Caddy in front of the API (docker-compose.prod.yml): TLS for SITE_ADDRESS,
+# certificates from Let's Encrypt kept in the caddy_data volume.
+{$SITE_ADDRESS} {
+	# Refused with 413 before it reaches the API: an upload's multipart body
+	# (MAX_UPLOAD_BYTES of file and its form fields) and nothing larger.
+	request_body {
+		max_size {$MAX_REQUEST_BYTES}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		# The API serves JSON and downloads, never a page to render.
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		-Server
+	}
+
+	reverse_proxy api:8000 {
+		# The streaming routes (NDJSON, server-sent events) reach the client
+		# as they are written.
+		flush_interval -1
+	}
+}

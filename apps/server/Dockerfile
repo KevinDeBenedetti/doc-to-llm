@@ -36,6 +36,9 @@ RUN python -m compileall -q main.py src
 
 # Logs go to stdout; a LOG_FILE, when set, belongs in this directory.
 RUN install -d -o app -g app /var/log/doc-to-llm
+# DATA_DIR in production: documents, job outputs and the job database, on a
+# volume mounted here (a fresh named volume takes this owner).
+RUN install -d -o app -g app /var/lib/doc-to-llm
 
 FROM base AS dev
 RUN uv sync --locked --no-install-project
@@ -46,6 +49,7 @@ FROM base AS prod
 # Refuses to start until API_KEYS is set. Behind a reverse proxy, set
 # FORWARDED_ALLOW_IPS to its address so client IPs come from X-Forwarded-For.
 ENV ENV=prod \
+    DATA_DIR=/var/lib/doc-to-llm \
     WEB_CONCURRENCY=2 \
     FORWARDED_ALLOW_IPS=127.0.0.1
 USER app

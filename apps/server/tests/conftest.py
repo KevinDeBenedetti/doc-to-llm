@@ -1,5 +1,8 @@
 import asyncio
+import atexit
 import os
+import shutil
+import tempfile
 
 import pytest
 
@@ -7,6 +10,10 @@ import pytest
 os.environ.setdefault("OPENAI_API_KEY", "test-key")
 os.environ.setdefault("OPENAI_MODEL", "test-model")
 os.environ.setdefault("API_KEYS", "test-api-key,second-api-key")
+# An app the tests start writes its documents and jobs here, never in a real
+# DATA_DIR; the directory goes when the run ends.
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="doc-to-llm-tests-")
+atexit.register(shutil.rmtree, os.environ["DATA_DIR"], ignore_errors=True)
 
 # The key the test clients send in X-API-Key.
 API_KEY = "test-api-key"
@@ -124,3 +131,18 @@ def client(ai):
     import main
 
     return TestClient(main.app, headers={"X-API-Key": API_KEY})
+
+
+@pytest.fixture
+def jobs_client(ai, monkeypatch, tmp_path):
+    """A client of the started app, its documents and jobs in a fresh directory."""
+    from fastapi.testclient import TestClient
+
+    import main
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    with TestClient(main.app, headers={"X-API-Key": API_KEY}) as client:
+        # A retry after an unavailable provider comes at once.
+        main.app.state.jobs.retry_seconds = 0.01
+        yield client

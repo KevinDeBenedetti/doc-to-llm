@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 import tomllib
 from collections.abc import AsyncIterator
@@ -15,7 +16,9 @@ from src.core.logger import setup_logging
 from src.core.ratelimit import rate_limit
 from src.core.requests import RequestIdMiddleware
 from src.core.security import require_api_key
-from src.routes import capabilities, format, openai, translate
+from src.core.telemetry import flush_telemetry, setup_telemetry
+from src.routes import capabilities, format, jobs, openai, translate
+from src.services.jobs import JobService
 from src.services.openai import OpenAIService, ProviderError, ProviderUnavailable
 
 logger = logging.getLogger(__name__)
@@ -36,12 +39,23 @@ async def provider_error_handler(request: Request, exc: Exception) -> JSONRespon
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Create the one LLM client of the process, and close it on shutdown."""
+    """Open the LLM client and the job service of the process; close them on shutdown."""
     app.state.llm = OpenAIService()
     try:
-        yield
+        app.state.jobs = await JobService.open(
+            Path(settings.data_dir), settings.job_concurrency, settings.job_max_attempts
+        )
+        try:
+            # Jobs a stopped process left run on the app's LLM client.
+            await app.state.jobs.recover(app.state.llm)
+            app.state.jobs.watch(app.state.llm)
+            app.state.jobs.keep_purging()
+            yield
+        finally:
+            await app.state.jobs.close()
     finally:
         await app.state.llm.aclose()
+        flush_telemetry()
 
 
 def healthz() -> dict[str, str]:
@@ -104,6 +118,9 @@ def create_app() -> FastAPI:
     app.include_router(
         format.router, prefix="/format", tags=["Format"], dependencies=metered
     )
+    # Uploads and new jobs are metered; reading a job's status or output is not.
+    app.include_router(jobs.write_router, tags=["Jobs"], dependencies=metered)
+    app.include_router(jobs.read_router, tags=["Jobs"], dependencies=protected)
 
     if docs:
 
@@ -113,6 +130,8 @@ def create_app() -> FastAPI:
 
     app.get("/healthz", summary="Liveness check", tags=["Health"])(healthz)
     app.get("/readyz", summary="Readiness check", tags=["Health"])(readyz)
+    # Read from the environment, as the OTLP exporter reads its own settings.
+    setup_telemetry(app, os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"))
     return app
 
 

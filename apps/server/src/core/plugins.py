@@ -9,11 +9,27 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from src.core.telemetry import TracedProcessor
+from src.domain.document import Document
 from src.domain.pipeline import PipelineSpec
-from src.domain.ports import Exporter, Extractor, Processor
+from src.domain.ports import Exporter, Extractor, Processor, TokenEstimator
+from src.exporters.docx import DocxExporter
+from src.exporters.html import HtmlExporter
+from src.exporters.markdown import MarkdownExporter
+from src.exporters.structured import JsonExporter, JsonLinesExporter
+from src.exporters.text import PlainTextExporter
 from src.exporters.vitepress import VitePressExporter
+from src.extractors.docx import DocxExtractor
+from src.extractors.html import HtmlExtractor
 from src.extractors.markdown import MarkdownExtractor
+from src.extractors.pdf import PdfExtractor
+from src.extractors.pptx import PptxExtractor
+from src.extractors.xlsx import XlsxExtractor
+from src.processors.chunk import Chunk
 from src.processors.enhance import Enhance
+from src.processors.extract import Extract
+from src.processors.rewrite import Rewrite
+from src.processors.summarize import Summarize
 from src.processors.translate import Translate
 from src.processors.vitepress_format import VitePressFormat
 
@@ -67,6 +83,21 @@ class Registry:
         except KeyError:
             raise UnknownPlugin(f"No exporter writes {export_format!r}") from None
 
+    def estimate_tokens(self, spec: PipelineSpec, doc: Document) -> int:
+        """The tokens one run of the pipeline's LLM steps spends, calling nothing.
+
+        Each step that can say (`TokenEstimator`) is estimated on `doc`, the
+        extracted document. An approximation: a step after another works on
+        that one's output, which formatting or enhancing makes a little longer.
+        """
+        total = 0
+        for step in spec.steps:
+            processor = self.processor(step.processor)
+            if isinstance(processor, TokenEstimator):
+                params = processor.params_model.model_validate(step.params)
+                total += processor.estimate_tokens(doc, params)
+        return total
+
     def resolve(self, spec: PipelineSpec) -> list[tuple[Processor, BaseModel]]:
         """Each step's processor with its validated params, before any run.
 
@@ -75,12 +106,11 @@ class Registry:
         """
         for export_format in spec.exports:
             self.exporter(export_format)
-        steps = []
+        steps: list[tuple[Processor, BaseModel]] = []
         for step in spec.steps:
             processor = self.processor(step.processor)
-            steps.append(
-                (processor, processor.params_model.model_validate(step.params))
-            )
+            params = processor.params_model.model_validate(step.params)
+            steps.append((TracedProcessor(processor), params))
         return steps
 
     def capabilities(self) -> dict[str, list[dict[str, Any]]]:
@@ -101,7 +131,30 @@ class Registry:
 
 
 PLUGINS = Registry(
-    extractors=[MarkdownExtractor()],
-    processors=[VitePressFormat(), Enhance(), Translate()],
-    exporters=[VitePressExporter()],
+    extractors=[
+        MarkdownExtractor(),
+        PdfExtractor(),
+        DocxExtractor(),
+        PptxExtractor(),
+        XlsxExtractor(),
+        HtmlExtractor(),
+    ],
+    processors=[
+        VitePressFormat(),
+        Enhance(),
+        Translate(),
+        Chunk(),
+        Summarize(),
+        Rewrite(),
+        Extract(),
+    ],
+    exporters=[
+        VitePressExporter(),
+        MarkdownExporter(),
+        PlainTextExporter(),
+        JsonExporter(),
+        JsonLinesExporter(),
+        HtmlExporter(),
+        DocxExporter(),
+    ],
 )

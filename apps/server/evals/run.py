@@ -1,5 +1,8 @@
 """Check that enhancement keeps the structure of real documents: `make eval`.
 
+`main` then checks their summaries (evals/summaries.py) and rewrites
+(evals/rewrites.py), and one extraction (evals/extractions.py).
+
 Runs every document of evals/docs/ through the enhancement prompt with the
 configured LLM (OPENAI_* settings) and checks the reply's structure, which
 must not depend on the wording the model picked. The file name's prefix is the
@@ -13,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from evals.summaries import evaluate as evaluate_summaries
+from src.processors.summarize import SUMMARIZE_PROMPT
 from src.services.openai import OpenAIService
 from src.services.pipeline import format_document
 from src.services.vitepress import ENHANCE_PROMPT, code_lines, split_frontmatter
@@ -100,9 +105,18 @@ async def evaluate(
 
 
 async def main() -> int:
+    # Imported here: evals.rewrites imports this module's checks.
+    from evals.extractions import evaluate as evaluate_extraction
+    from evals.rewrites import evaluate as evaluate_rewrites
+    from src.processors.extract import EXTRACT_PROMPT
+    from src.processors.rewrite import REWRITE_PROMPT
+
     service = OpenAIService()
     try:
         results = await evaluate(service)
+        summaries = await evaluate_summaries(service)
+        rewrites = await evaluate_rewrites(service)
+        extraction = await evaluate_extraction(service)
     finally:
         await service.aclose()
     print(f"Prompt {ENHANCE_PROMPT.id}, {len(results)} documents")
@@ -110,7 +124,30 @@ async def main() -> int:
         print(
             f"{'FAIL' if result.failed else 'ok  '} {result.name} {', '.join(result.failed)}"
         )
-    return 1 if any(r.failed for r in results) else 0
+    print(f"Prompt {SUMMARIZE_PROMPT.id}, {len(summaries)} documents")
+    for summary in summaries:
+        print(
+            f"{'FAIL' if summary.failed else 'ok  '} {summary.name} "
+            f"{summary.summary_words}/{summary.source_words} words "
+            f"{', '.join(summary.failed)}"
+        )
+    print(f"Prompt {REWRITE_PROMPT.id}, {len(rewrites)} documents")
+    for rewrite in rewrites:
+        print(
+            f"{'FAIL' if rewrite.failed else 'ok  '} {rewrite.name} {', '.join(rewrite.failed)}"
+        )
+    print(f"Prompt {EXTRACT_PROMPT.id}, 1 document")
+    print(
+        f"{'FAIL' if extraction.failed else 'ok  '} {extraction.name} "
+        f"{extraction.value} {', '.join(extraction.failed)}"
+    )
+    failed = (
+        any(r.failed for r in results)
+        or any(s.failed for s in summaries)
+        or any(r.failed for r in rewrites)
+        or bool(extraction.failed)
+    )
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

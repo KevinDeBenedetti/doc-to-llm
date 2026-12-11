@@ -1,4 +1,3 @@
-import hashlib
 import math
 import time
 from collections.abc import Callable
@@ -7,7 +6,7 @@ from fastapi import Security, status
 
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.core.security import api_key_header
+from src.core.security import api_key_header, key_digest
 
 WINDOW_SECONDS = 60
 
@@ -26,7 +25,7 @@ class RateLimiter:
     def hit(self, key: str, limit: int) -> float | None:
         """Count one request; return the seconds to wait when over `limit`."""
         # Keyed by a digest: the table never holds a key itself.
-        bucket = hashlib.sha256(key.encode()).hexdigest()
+        bucket = key_digest(key)
         now = self.clock()
         start, count = self.windows.get(bucket, (now, 0))
         if now - start >= WINDOW_SECONDS:

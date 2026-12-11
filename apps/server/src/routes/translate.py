@@ -54,8 +54,7 @@ async def translate_file(
             "model_name is required when neither OPENAI_MODEL nor OPENAI_LLM_MODEL"
             " is set",
         )
-    allowed = {settings.openai_model, *settings.allowed_models} - {None}
-    if translate_service.model_name not in allowed:
+    if translate_service.model_name not in settings.selectable_models:
         raise ApiError(
             400,
             "model_not_allowed",

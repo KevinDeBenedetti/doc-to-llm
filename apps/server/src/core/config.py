@@ -1,7 +1,31 @@
+import tempfile
+from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class LlmPrice(BaseModel):
+    """A model's price of a million prompt and of a million completion tokens."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    completion: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+    def cost(self, prompt_tokens: int, completion_tokens: int) -> float:
+        return (
+            prompt_tokens * self.prompt + completion_tokens * self.completion
+        ) / 1_000_000
 
 
 class Settings(BaseSettings):
@@ -45,6 +69,45 @@ class Settings(BaseSettings):
     max_chunks_per_request: int = 50
     # Requests per minute and per API key on the LLM routes; 0 turns it off.
     rate_limit_per_minute: int = 10
+    # Documents of the last files extracted, kept in memory by file hash so the
+    # same file is read once; 0 turns the cache off.
+    extraction_cache_size: int = 32
+    # Each extraction runs in a child process (#123): killed past this many
+    # seconds, and refused memory past this many MiB of address space.
+    # The timeout includes the child's start (about a second); the memory, its
+    # interpreter (a few hundred MiB of address space).
+    extraction_timeout_seconds: Annotated[float, Field(ge=5, le=600)] = 30.0
+    extraction_memory_mb: Annotated[int, Field(ge=512)] = 1024
+    # A longer PDF is refused before its pages are read (#124).
+    max_pdf_pages: Annotated[int, Field(ge=1)] = 500
+    # A ZIP-based file (DOCX, PPTX, XLSX) is refused past these (#125).
+    max_archive_entries: Annotated[int, Field(ge=1)] = 1000
+    max_uncompressed_bytes: Annotated[int, Field(ge=1)] = 100 * 1024 * 1024
+    # Cells of a spreadsheet's sheet read before it is cut (#126).
+    max_sheet_cells: Annotated[int, Field(ge=1)] = 20_000
+    # Uploaded documents, job outputs and the job database (SQLite). The
+    # default, under the temp directory, goes with the container: mount a
+    # volume and point DATA_DIR at it to keep them. /app is read-only there.
+    data_dir: str = str(Path(tempfile.gettempdir()) / "doc-to-llm")
+    # Jobs one process runs at once; the others wait their turn.
+    job_concurrency: int = 2
+    # Runs a job may be claimed for: a run cut by a restart and a retry after
+    # an unavailable provider each count one (#130).
+    job_max_attempts: Annotated[int, Field(ge=1, le=10)] = 2
+    # Documents, finished jobs and their outputs are deleted past it (#132).
+    retention_days: Annotated[int, Field(ge=1)] = 7
+    # Tokens one attempt of a job's LLM steps may spend, estimated before the
+    # first call, retries excluded (#131).
+    job_max_tokens: Annotated[int, Field(ge=1)] = 500_000
+    # Per model, as JSON: {"<model>": {"prompt": 2.5, "completion": 10}}, the
+    # price of a million tokens. A priced model's calls count a cost metric;
+    # without a price, none is reported (#142).
+    llm_prices: dict[str, LlmPrice] = {}
+
+    @property
+    def selectable_models(self) -> set[str]:
+        """Models a request may pick: ALLOWED_MODELS and the configured model."""
+        return {model for model in (self.openai_model, *self.allowed_models) if model}
 
     @field_validator("api_keys", "cors_origins", "allowed_models", mode="before")
     @classmethod

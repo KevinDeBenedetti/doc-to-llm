@@ -1,0 +1,6 @@
+{% if stage == "merge" %}Merge the values below, each extracted from one part of the same document in reading order, into one value for the whole document that validates against this JSON Schema.{% elif stage == "part" %}Extract from the document below, one part of a longer document, the values it gives for this JSON Schema. Required values may be missing from this part: leave them out.{% else %}Extract from the document below a JSON value that validates against this JSON Schema.{% endif %}
+{{ schema }}
+{% if instructions %}
+{{ instructions }}
+{% endif %}
+{{ document }}

@@ -1,0 +1,17 @@
+Guide quick
+
+Intro with bold, emphasis, code, a link and old text, keeping snake_case and 2 * 3.
+
+- First item
+- Second with a link
+
+A quote.
+
+| Name | Value |
+| a    | 1     |
+
+print("hi")
+
+A diagram
+
+E = mc^2

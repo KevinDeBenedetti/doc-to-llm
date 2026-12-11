@@ -1,13 +1,14 @@
 import logging
 import math
 import re
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from src.core.config import settings
+from src.core.telemetry import traced_completion
 from src.domain.ports import ChatModel
 from src.services.concurrency import map_bounded
 from src.services.openai import ProviderUnavailable, is_systemic
@@ -36,7 +37,38 @@ def reply_budget(chunk: str) -> int:
     return math.ceil(len(chunk) / CHARS_PER_TOKEN) + REPLY_HEADROOM
 
 
+def fits_one_call(text: str) -> bool:
+    """Whether one call takes the whole of `text`: one chunk's size at most.
+
+    How a step that can map-reduce (summarize, extract) reads "the document
+    fits one reply budget": one chunk is what a reply budget is sized for.
+    """
+    return len(text) <= CHUNK_SIZE
+
+
+def estimate_chunk_tokens(
+    chunks: list[str], prompt_of: Callable[[str], tuple[str, str]]
+) -> int:
+    """The tokens one pass over `chunks` spends at most, calling nothing.
+
+    Per chunk: its rendered prompt (system and user) at CHARS_PER_TOKEN, and
+    the reply budget its call asks for, which bounds the reply. A call the
+    SDK retries, or a job attempt run again, spends it again.
+    """
+    total = 0
+    for chunk in chunks:
+        system, user = prompt_of(chunk)
+        total += math.ceil((len(system) + len(user)) / CHARS_PER_TOKEN)
+        total += reply_budget(chunk)
+    return total
+
+
 ENHANCE_PROMPT = load_prompt("enhance", "v2")
+
+
+def enhance_prompt(chunk: str, language: str) -> tuple[str, str]:
+    """The system and user messages that ask the LLM to rewrite `chunk`."""
+    return ENHANCE_PROMPT.render(language=language, document=fence(chunk))
 
 
 def extract_sections(content: str) -> list[str]:
@@ -324,8 +356,10 @@ async def enhance_chunk(
 
     The tokens the call spent are added to `usage`, truncated reply or not.
     """
-    system, user = ENHANCE_PROMPT.render(language=language, document=fence(chunk))
-    response = await service.chat_completion(
+    system, user = enhance_prompt(chunk, language)
+    response = await traced_completion(
+        service,
+        ENHANCE_PROMPT.id,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user},

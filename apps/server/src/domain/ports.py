@@ -1,5 +1,7 @@
 """The ports plugins implement (ADR 1): extract, process, export.
 
+A processor that calls the LLM may also estimate its run (`TokenEstimator`).
+
 A plugin meets a port by shape (`typing.Protocol`); it subclasses nothing.
 """
 
@@ -90,6 +92,18 @@ class Processor(Protocol):
     async def run(
         self, doc: Document, params: BaseModel, ctx: RunContext
     ) -> Artifact: ...
+
+
+@runtime_checkable
+class TokenEstimator(Protocol):
+    """A processor that calls the LLM may say what its run would spend (#131)."""
+
+    def estimate_tokens(self, doc: Document, params: BaseModel) -> int:
+        """The most one run on `doc` spends, prompts and replies, calling nothing.
+
+        Retries (the SDK's, a job's next attempt) spend it again.
+        """
+        ...
 
 
 @runtime_checkable

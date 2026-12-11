@@ -1,10 +1,10 @@
 # Glossary
 
-Terms of doc-to-llm. Terms marked _(planned)_ belong to the design of [ADR 1](docs/adr/0001-canonical-document-and-plugins.md) and do not exist in the code yet. The pipeline terms (Document, Block, Extractor, Processor, Exporter, Artifact, Pipeline) are defined in `apps/server/src/domain`.
+Terms of doc-to-llm, after the design of [ADR 1](docs/adr/0001-canonical-document-and-plugins.md). The pipeline terms (Document, Block, Extractor, Processor, Exporter, Artifact, Pipeline) are defined in `apps/server/src/domain`; jobs in `apps/server/src/services/jobs.py`.
 
 ## Document
 
-The content a caller sends, as one unit: today the routes take a UTF-8 Markdown text; `Document` (`src/domain/document.py`) is the canonical form any input is extracted into (a source, metadata and blocks).
+The content a caller sends, as one unit: the `/format` and `/translate-file` routes take a UTF-8 Markdown text, and `POST /documents` keeps the file of a document for jobs, which extract it each time they run; `Document` (`src/domain/document.py`) is the canonical form any input is extracted into (a source, metadata and blocks).
 
 _Avoid_: file (the upload is a file; the document is its content), page (a page is part of a document).
 
@@ -12,23 +12,23 @@ _Avoid_: file (the upload is a file; the document is its content), page (a page 
 
 One structural element of a document, in reading order: a heading, paragraph, list, table, code block, image or formula, with where it came from (page).
 
-_Avoid_: chunk (a chunk is cut for the LLM, a block follows the document's structure), node.
+_Avoid_: chunk (a chunk is cut to a size, a block follows the document's structure), node.
 
 ## Chunk
 
-A piece of a document, cut to fit one LLM call. Chunks do not overlap; their results are joined back in order.
+A piece of a document cut to a size, without overlap. `enhance`, `translate`, `rewrite`, `summarize` and `extract` cut chunks that fit one LLM call and join their results back in order. The `chunk` processor cuts the document by its structure into chunks of at most `max_chars` characters, as data for the steps that work on pieces (a summary, retrieval); they describe the document as it was at that step. Neither cuts a fenced code block or a table.
 
 _Avoid_: block, part, section (a section is a heading and its content, which can span several chunks).
 
 ## Pipeline
 
-The ordered steps one request runs on a document: a list of processors followed by exporters (`PipelineSpec`, `src/domain/pipeline.py`). The `/format` routes run cleaning (`vitepress-format`), then enhancement (`enhance`); `/translate-file` runs `translate`.
+The ordered steps one request or job runs on a document: a list of processors followed by exporters (`PipelineSpec`, `src/domain/pipeline.py`). The `/format` routes run cleaning (`vitepress-format`), then enhancement (`enhance`); `/translate-file` runs `translate`; a job runs the pipeline its caller sends.
 
 _Avoid_: flow, workflow, chain.
 
 ## Extractor
 
-What reads an input format into a document, such as Markdown, PDF or DOCX.
+What reads an input format into a document, such as Markdown, PDF or DOCX. Not the `extract` processor, which turns a document into a value matching a JSON Schema.
 
 _Avoid_: parser, loader, reader.
 
@@ -50,14 +50,20 @@ What a processor produces: a new document, or a derived result such as a summary
 
 _Avoid_: output (an output is an exporter's bytes), result.
 
-## Job _(planned)_
+## Job
 
-A pipeline run in the background, with an id the caller polls or follows for progress, instead of waiting on the request.
+A pipeline run in the background on an uploaded document (`POST /jobs`), with an id the caller polls (`GET /jobs/{id}`) or follows (`GET /jobs/{id}/events`) until it has succeeded or failed, instead of waiting on the request. It belongs to the API key that started it.
 
 _Avoid_: task, request (a request may start a job; it is not one).
 
+## Job event
+
+A progress event a step of a job emitted (`status`, `progress`, `message`), stored with its number in the job so a caller following it resumes after the last one it got. The stream of a job's events ends with its final status.
+
+_Avoid_: log (a job event is meant for the caller, not for operators), message.
+
 ## Warning
 
-A problem the pipeline worked around without failing, reported with the result: a chunk whose LLM reply was cut or failed and kept its original text, or an enhancement skipped because the provider was unavailable.
+A problem the pipeline worked around without failing, reported with the result: a chunk whose LLM reply was cut, failed or broke its structure (a rewrite changing its code blocks or headings) and kept its original text, a summary citation the source does not have, or an enhancement skipped because the provider was unavailable.
 
 _Avoid_: error (an error fails the request and answers with a `code`).

@@ -16,17 +16,21 @@ class TextUpload:
     content: str
 
 
+@dataclass
+class BinaryUpload:
+    filename: str
+    data: bytes
+
+
 async def _read_utf8(file: UploadFile) -> TextUpload:
-    if not file.filename:
-        raise ApiError(400, "missing_filename", "The file must have a name")
-    raw = await _read_capped(file, settings.max_upload_bytes)
+    upload = await read_binary_upload(file)
     try:
-        content = raw.decode("utf-8")
+        content = upload.data.decode("utf-8")
     except UnicodeDecodeError:
         raise ApiError(400, "not_utf8", "The file must be UTF-8 encoded") from None
     if len(content) > settings.max_content_chars:
         raise _too_large()
-    return TextUpload(filename=file.filename, content=normalize_newlines(content))
+    return TextUpload(filename=upload.filename, content=normalize_newlines(content))
 
 
 async def _read_capped(file: UploadFile, limit: int) -> bytes:
@@ -46,6 +50,14 @@ def _too_large() -> ApiError:
     return ApiError(
         status.HTTP_413_CONTENT_TOO_LARGE, "file_too_large", "File too large"
     )
+
+
+async def read_binary_upload(file: Annotated[UploadFile, File()]) -> BinaryUpload:
+    """Read an uploaded file of any type: 400 without a name, 413 past MAX_UPLOAD_BYTES."""
+    if not file.filename:
+        raise ApiError(400, "missing_filename", "The file must have a name")
+    data = await _read_capped(file, settings.max_upload_bytes)
+    return BinaryUpload(filename=file.filename, data=data)
 
 
 async def read_text_upload(file: Annotated[UploadFile, File()]) -> TextUpload:

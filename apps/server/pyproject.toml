@@ -4,10 +4,26 @@ version = "0.1.0"
 description = "API that formats, enhances and translates VitePress Markdown documentation with an LLM"
 requires-python = ">=3.13"
 dependencies = [
+    "aiosqlite>=0.22.1",
+    "defusedxml>=0.7.1",
     "fastapi[standard]>=0.165.0",
+    "filetype>=1.2.0",
     "jinja2>=3.1.6",
+    "jsonschema>=4.26.0",
+    "markdown-it-py>=4.3.0",
+    "nh3>=0.3.8",
     "openai>=2.0.1",
+    "openpyxl>=3.1.5",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "opentelemetry-instrumentation-httpx>=0.66b2",
+    "opentelemetry-sdk>=1.45.2",
+    "pdfplumber>=0.11.11",
     "pydantic-settings>=2.11.0",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "trafilatura>=2.4.0",
     "uvicorn>=0.37.0",
 ]
 
@@ -18,13 +34,20 @@ dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "reportlab>=5.1.3",
     "ruff>=0.13.2",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Every run measures coverage of src/ and fails under 85%, in CI too.
 addopts = "--cov=src --cov-report=term-missing --cov-fail-under=85"
+
+[tool.coverage.run]
+# SQLAlchemy's asyncio layer runs on greenlets: unnamed, they make coverage.py
+# miss lines that ran.
+concurrency = ["greenlet", "thread"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "FAST", "ANN", "RUF", "TRY", "BLE", "SIM", "PT"]
@@ -48,6 +71,11 @@ files = ["main.py", "src", "evals"]
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
+
+# Libraries that ship no type information (no py.typed marker, no stubs).
+[[tool.mypy.overrides]]
+module = ["filetype", "openpyxl"]
+ignore_missing_imports = true
 
 # The domain core stays free of frameworks and of the rest of src (ADR 1).
 [tool.importlinter]
