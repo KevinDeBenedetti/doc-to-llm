@@ -120,9 +120,13 @@ class Gated:
 
     def __init__(self):
         self.gate = asyncio.Event()
+        # Set once the first event is stored: the job's start (a cold
+        # extraction spawns a process) takes longer than a short keep-alive.
+        self.first_sent = asyncio.Event()
 
     async def run(self, doc, params, ctx):
         await ctx.emit({"status": "first", "progress": 10, "message": "one"})
+        self.first_sent.set()
         await self.gate.wait()
         await ctx.emit({"status": "second", "progress": 60, "message": "two"})
         return Artifact(document=doc)
@@ -232,6 +236,7 @@ def test_a_quiet_running_job_gets_keep_alives_then_the_stream_stops(tmp_path):
             spec = PipelineSpec(steps=[Step(processor="gated")], exports=["streamed"])
             job = await service.submit("owner", document.id, spec)
             service.start(job.id, llm=None)
+            await asyncio.wait_for(gated.first_sent.wait(), timeout=30)
             return [
                 e
                 async for e in service.events(
