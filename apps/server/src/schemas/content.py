@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import AfterValidator
 
 from src.core.config import settings
-from src.extractors.markdown import normalize_newlines
+from src.markdown.structure import normalize_newlines
 
 
 def _check_length(content: str) -> str:

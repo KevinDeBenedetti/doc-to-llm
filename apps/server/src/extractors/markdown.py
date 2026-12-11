@@ -6,16 +6,11 @@ from typing import BinaryIO
 
 from src.domain.document import Block, BlockKind, Document, SourceInfo
 from src.domain.ports import ExtractionError, ExtractOptions
-from src.services.vitepress import code_lines
+from src.markdown.structure import code_lines, normalize_newlines
 
 MIME_TYPE = "text/markdown"
 HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
 LIST_ITEM = re.compile(r"([-*+]|\d+[.)])\s")
-
-
-def normalize_newlines(content: str) -> str:
-    """CRLF and CR line endings become LF: blocks and chunks split at blank lines."""
-    return content.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _kind(first: str) -> tuple[BlockKind, int | None]:

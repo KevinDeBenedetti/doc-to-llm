@@ -4,9 +4,9 @@ from src.core.plugins import PLUGINS
 from src.domain.document import SourceInfo
 from src.domain.pipeline import PipelineSpec, Step
 from src.extractors.markdown import markdown_document
+from src.markdown.chunking import reply_budget, split_into_chunks
 from src.processors.enhance import Enhance, EnhanceParams
 from src.processors.translate import Translate, TranslateParams
-from src.services.vitepress import reply_budget, split_into_chunks
 from tests.test_jobs import TRANSLATE_STEP, finished, start_job, upload
 
 LONG = ("# Part\n\n" + "A sentence of the guide that goes on. " * 120 + "\n\n") * 6

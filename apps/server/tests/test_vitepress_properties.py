@@ -3,10 +3,7 @@
 from hypothesis import given
 from hypothesis import strategies as st
 
-from src.services.vitepress import (
-    format_vitepress_markdown,
-    split_frontmatter,
-)
+from src.services.vitepress import format_vitepress_markdown, split_frontmatter
 
 LINES = st.lists(
     st.one_of(

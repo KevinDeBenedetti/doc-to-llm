@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Form
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.domain.pipeline import PipelineSpec
+from src.markdown.chunking import split_into_chunks
 from src.routes.deps import LLMService
 from src.routes.limits import refuse_over_chunk_cap
 from src.routes.uploads import TextUpload, read_text_upload
@@ -21,7 +22,6 @@ from src.services.openai import ProviderError
 from src.services.pipeline import export_text, run_markdown_pipeline
 from src.services.translate import TRANSLATE_PROMPT, TranslateService
 from src.services.usage import TokenUsage
-from src.services.vitepress import split_into_chunks
 
 router = APIRouter()
 

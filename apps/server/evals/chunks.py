@@ -15,8 +15,8 @@ from pathlib import Path
 from evals.run import DOCS_DIR, FENCE
 from src.domain.document import SourceInfo
 from src.extractors.markdown import MIME_TYPE, markdown_document
+from src.markdown.chunking import CHUNK_SIZE
 from src.processors.chunk import chunk_document
-from src.services.vitepress import CHUNK_SIZE
 
 # The smallest size a step may ask for, a small one, and the default.
 SIZES = (100, 300, CHUNK_SIZE)

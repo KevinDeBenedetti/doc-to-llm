@@ -1,8 +1,8 @@
 from hypothesis import given
 from hypothesis import strategies as st
 
-from src.services import vitepress
-from src.services.vitepress import split_into_chunks
+from src.markdown import chunking
+from src.markdown.chunking import split_into_chunks
 
 
 def section(i, code_lines=3):
@@ -32,7 +32,7 @@ def test_joining_the_chunks_gives_back_the_document():
 
 
 def test_fenced_code_longer_than_a_chunk_stays_whole(monkeypatch):
-    monkeypatch.setattr(vitepress, "CHUNK_SIZE", 200)
+    monkeypatch.setattr(chunking, "CHUNK_SIZE", 200)
     code = "\n\n".join(f"line {n} " + "x" * 40 for n in range(10))
     content = f"# Code\n\nIntro\n\n```text\n{code}\n```\n\nAfter"
 
@@ -45,7 +45,7 @@ def test_fenced_code_longer_than_a_chunk_stays_whole(monkeypatch):
 
 
 def test_a_long_section_is_cut_at_paragraphs(monkeypatch):
-    monkeypatch.setattr(vitepress, "CHUNK_SIZE", 100)
+    monkeypatch.setattr(chunking, "CHUNK_SIZE", 100)
     content = "## Long\n\n" + "\n\n".join(
         f"Paragraph {n} " + "y" * 50 for n in range(5)
     )
@@ -88,7 +88,7 @@ def test_any_document_round_trips_and_no_chunk_cuts_a_fence(lines):
 
 
 def test_a_shorter_or_different_fence_inside_a_block_does_not_close_it(monkeypatch):
-    monkeypatch.setattr(vitepress, "CHUNK_SIZE", 60)
+    monkeypatch.setattr(chunking, "CHUNK_SIZE", 60)
     # The ``` line opens nothing inside a ~~~ block: only ~~~ closes it.
     block = "~~~md\nExample:\n```js\n\n## Not a heading\n\n" + "z" * 40 + "\n~~~"
     content = "# Doc\n\n" + "w" * 50 + "\n\n" + block + "\n\nEnd"
@@ -100,7 +100,7 @@ def test_a_shorter_or_different_fence_inside_a_block_does_not_close_it(monkeypat
 
 
 def test_four_backtick_fence_holds_a_three_backtick_example(monkeypatch):
-    monkeypatch.setattr(vitepress, "CHUNK_SIZE", 40)
+    monkeypatch.setattr(chunking, "CHUNK_SIZE", 40)
     block = "````md\n```\n\n## inside\n\n" + "u" * 30 + "\n````"
     content = "Intro " + "v" * 40 + "\n\n" + block
 
@@ -127,13 +127,13 @@ def test_crlf_json_content_is_split_like_lf(client, ai):
 
 def test_the_reply_budget_of_a_full_chunk_is_pinned():
     # 3,000 characters at 3 characters per token, plus the headroom (#101).
-    assert vitepress.reply_budget("x" * 3000) == 2000
+    assert chunking.reply_budget("x" * 3000) == 2000
 
 
 def test_a_fenced_block_longer_than_a_chunk_gets_a_bigger_budget():
     # Such a block is never cut, so a fixed cap would truncate its reply.
-    assert vitepress.reply_budget("x" * 12000) == 5000
+    assert chunking.reply_budget("x" * 12000) == 5000
 
 
 def test_the_budget_rounds_partial_tokens_up():
-    assert vitepress.reply_budget("x") == 1 + vitepress.REPLY_HEADROOM
+    assert chunking.reply_budget("x") == 1 + chunking.REPLY_HEADROOM

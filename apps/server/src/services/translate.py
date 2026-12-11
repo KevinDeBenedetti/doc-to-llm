@@ -5,11 +5,11 @@ from dataclasses import dataclass, field
 from src.core.config import settings
 from src.core.telemetry import traced_completion
 from src.domain.ports import ChatModel
+from src.markdown.chunking import reply_budget, split_into_chunks
 from src.services.concurrency import map_bounded
 from src.services.openai import ProviderUnavailable, is_systemic
 from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
-from src.services.vitepress import reply_budget, split_into_chunks
 
 logger = logging.getLogger(__name__)
 

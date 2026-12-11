@@ -10,9 +10,9 @@ from pydantic import BaseModel
 
 from src.core.telemetry import traced_completion
 from src.domain.ports import ChatModel
+from src.markdown.chunking import CHARS_PER_TOKEN
 from src.services.prompts import unfence
 from src.services.usage import TokenUsage
-from src.services.vitepress import CHARS_PER_TOKEN
 
 # Every call for a JSON reply is made at most this often: once, then once more
 # when the reply is invalid. Estimates count it.

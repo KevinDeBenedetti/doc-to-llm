@@ -8,13 +8,13 @@ from src.core.config import settings
 from src.domain.document import Document
 from src.domain.ports import Artifact, RunContext, params_of
 from src.extractors.markdown import markdown_document
+from src.markdown.chunking import estimate_chunk_tokens, split_into_chunks
 from src.schemas.translate import LanguageCode
 from src.services.translate import (
     TRANSLATE_PROMPT,
     TranslateService,
     translate_prompt,
 )
-from src.services.vitepress import estimate_chunk_tokens, split_into_chunks
 
 
 class TranslateParams(BaseModel):
