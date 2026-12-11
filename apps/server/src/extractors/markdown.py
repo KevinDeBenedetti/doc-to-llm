@@ -1,67 +1,13 @@
 """The `markdown` extractor: Markdown text into blocks that render back as is."""
 
 import hashlib
-import re
 from typing import BinaryIO
 
-from src.domain.document import Block, BlockKind, Document, SourceInfo
+from src.domain.document import Document, SourceInfo
 from src.domain.ports import ExtractionError, ExtractOptions
-from src.markdown.structure import code_lines, normalize_newlines
+from src.markdown.structure import markdown_blocks, normalize_newlines
 
 MIME_TYPE = "text/markdown"
-HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
-LIST_ITEM = re.compile(r"([-*+]|\d+[.)])\s")
-
-
-def _kind(first: str) -> tuple[BlockKind, int | None]:
-    line = first.lstrip(" ")
-    if heading := HEADING.match(line):
-        return "heading", len(heading.group(1))
-    if line.startswith(("```", "~~~")):
-        return "code", None
-    if LIST_ITEM.match(line):
-        return "list", None
-    if line.startswith("|"):
-        return "table", None
-    if line.startswith("$$"):
-        return "formula", None
-    if line.startswith("!["):
-        return "image", None
-    return "paragraph", None
-
-
-def markdown_blocks(text: str) -> list[Block]:
-    """Cut at blank lines outside fenced code, before a non-blank line.
-
-    Each cut uses up one blank line and other blank lines stay in the blocks,
-    so `"\\n\\n".join` of the blocks' Markdown gives back `text` exactly.
-    """
-    if not text:
-        return []
-    lines = text.split("\n")
-    in_code = code_lines(lines)
-    groups: list[list[str]] = [[]]
-    for i, line in enumerate(lines):
-        cut = (
-            line == ""
-            and not in_code[i]
-            and i + 1 < len(lines)
-            and lines[i + 1].strip() != ""
-            and any(part.strip() for part in groups[-1])
-        )
-        if cut:
-            groups.append([])
-        else:
-            groups[-1].append(line)
-    blocks = []
-    for group in groups:
-        markdown = "\n".join(group)
-        first = next((line for line in group if line.strip()), "")
-        kind, level = _kind(first)
-        title = HEADING.match(first.lstrip(" "))
-        plain = title.group(2) if kind == "heading" and title else markdown.strip()
-        blocks.append(Block(kind=kind, text=plain, level=level, markdown=markdown))
-    return blocks
 
 
 def markdown_document(text: str, source: SourceInfo) -> Document:

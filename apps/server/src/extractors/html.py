@@ -19,7 +19,7 @@ import trafilatura
 
 from src.domain.document import Document, SourceInfo
 from src.domain.ports import ExtractionError, ExtractOptions
-from src.extractors.markdown import markdown_blocks
+from src.markdown.structure import markdown_blocks
 
 MIME_TYPE = "text/html"
 FENCE = "```"

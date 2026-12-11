@@ -14,7 +14,7 @@ from src.core.plugins import PLUGINS
 from src.domain.document import SourceInfo
 from src.domain.ports import Artifact
 from src.extractors.markdown import markdown_document
-from src.processors.chunk import chunk_document
+from src.markdown.chunking import chunk_document
 
 GOLDEN = Path(__file__).parent / "golden"
 MARKDOWN = (GOLDEN / "every_kind.md").read_text()

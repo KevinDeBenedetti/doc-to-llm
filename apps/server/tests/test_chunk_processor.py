@@ -14,7 +14,8 @@ from src.domain.document import Block, Document, SourceInfo
 from src.domain.pipeline import PipelineSpec, Step, run_steps
 from src.domain.ports import RunContext
 from src.extractors.markdown import markdown_document
-from src.processors.chunk import ChunkParams, chunk_document
+from src.markdown.chunking import chunk_document
+from src.processors.chunk import ChunkParams
 from tests.conftest import FakeAIService
 
 SOURCE = SourceInfo(filename="guide.md", mime="text/markdown", sha256="0" * 64, size=0)
