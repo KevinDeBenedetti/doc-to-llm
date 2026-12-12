@@ -7,11 +7,9 @@ document's Markdown, before and after.
 """
 
 import difflib
-import logging
 import math
 import re
 import textwrap
-from contextlib import aclosing
 from dataclasses import asdict
 from typing import Annotated, Literal
 
@@ -30,12 +28,9 @@ from src.markdown.chunking import (
 )
 from src.markdown.structure import FENCE, code_flags
 from src.schemas.translate import LanguageCode
-from src.services.concurrency import map_bounded
-from src.services.openai import ProviderUnavailable, is_systemic
+from src.services.chunked import rewrite_each
 from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
-
-logger = logging.getLogger(__name__)
 
 REWRITE_PROMPT = load_prompt("rewrite", "v1")
 
@@ -179,39 +174,16 @@ async def rewrite_markdown(
     chunk, fails the step.
     """
     chunks = split_into_chunks(content)
-    rewritten = list(chunks)
-    problems: dict[int, str] = {}
     usage = TokenUsage()
-    unavailable: list[ProviderUnavailable] = []
-    outcomes = map_bounded(
+    result = await rewrite_each(
         chunks,
         lambda chunk: _rewrite_chunk(llm, chunk, params, usage),
-        settings.llm_concurrency,
+        step="Rewrite",
+        concurrency=settings.llm_concurrency,
+        check=structure_problem,
     )
-    # aclosing: raising out of the loop cancels the pending calls right away.
-    async with aclosing(outcomes):
-        async for outcome in outcomes:
-            label = f"chunk {outcome.index + 1}/{len(chunks)}"
-            error = outcome.error
-            if error is not None and is_systemic(error):
-                raise error
-            if error is not None:
-                if isinstance(error, ProviderUnavailable):
-                    unavailable.append(error)
-                logger.error("Rewrite failed for %s", label, exc_info=error)
-                problems[outcome.index] = f"Rewrite failed on {label}"
-            elif outcome.value is None:
-                logger.warning("Rewrite truncated by the token limit for %s", label)
-                problems[outcome.index] = f"Rewrite truncated (token limit) on {label}"
-            elif problem := structure_problem(chunks[outcome.index], outcome.value):
-                problems[outcome.index] = f"Rewrite {problem} on {label}"
-            else:
-                rewritten[outcome.index] = outcome.value
-    if chunks and len(unavailable) == len(chunks):
-        raise unavailable[0]
     usage.log("Rewrite", len(chunks), REWRITE_PROMPT.id)
-    warnings = [f"{problems[i]}, source text kept" for i in sorted(problems)]
-    return "\n\n".join(rewritten), warnings, usage
+    return result.text, result.warnings, usage
 
 
 def unified_diff(before: str, after: str) -> str:
