@@ -1,17 +1,12 @@
-import logging
-from contextlib import aclosing
 from dataclasses import dataclass, field
 
 from src.core.config import settings
 from src.core.telemetry import traced_completion
 from src.domain.ports import ChatModel
 from src.markdown.chunking import reply_budget, split_into_chunks
-from src.services.concurrency import map_bounded
-from src.services.openai import ProviderUnavailable, is_systemic
+from src.services.chunked import rewrite_each
 from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
-
-logger = logging.getLogger(__name__)
 
 TRANSLATE_PROMPT = load_prompt("translate", "v1")
 
@@ -87,44 +82,16 @@ class TranslateService:
                 "No model: pass model_name or set OPENAI_MODEL or OPENAI_LLM_MODEL"
             )
         chunks = split_into_chunks(content)
-        translated = list(chunks)
-        problems: dict[int, str] = {}
         usage = TokenUsage()
-        outcomes = map_bounded(
+        result = await rewrite_each(
             chunks,
             lambda chunk: self.translate_chunk(
                 chunk, source_language, target_language, usage
             ),
-            settings.llm_concurrency,
+            step="Translation",
+            concurrency=settings.llm_concurrency,
         )
-        unavailable: list[ProviderUnavailable] = []
-        # aclosing: raising out of the loop cancels the pending calls right away.
-        async with aclosing(outcomes):
-            async for outcome in outcomes:
-                label = f"chunk {outcome.index + 1}/{len(chunks)}"
-                error = outcome.error
-                if error is not None and is_systemic(error):
-                    raise error
-                if error is not None:
-                    if isinstance(error, ProviderUnavailable):
-                        unavailable.append(error)
-                    logger.error("Translation failed for %s", label, exc_info=error)
-                    problems[outcome.index] = f"Translation failed on {label}"
-                elif outcome.value is None:
-                    logger.warning(
-                        "Translation truncated by the token limit for %s", label
-                    )
-                    problems[outcome.index] = (
-                        f"Translation truncated (token limit) on {label}"
-                    )
-                else:
-                    translated[outcome.index] = outcome.value
-        if chunks and len(unavailable) == len(chunks):
-            raise unavailable[0]
-        warnings = [
-            f"{problems[index]}, source text kept" for index in sorted(problems)
-        ]
         usage.log("Translation", len(chunks), TRANSLATE_PROMPT.id)
         return TranslateResult(
-            content="\n\n".join(translated), warnings=warnings, usage=usage
+            content=result.text, warnings=result.warnings, usage=usage
         )
