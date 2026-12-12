@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from evals.run import DOCS_DIR, fences_kept, frontmatter_unchanged, sections_kept
+from src.core.config import settings
 from src.domain.ports import ChatModel
 from src.processors.rewrite import RewriteParams, rewrite_markdown
 
@@ -31,7 +32,9 @@ async def evaluate(llm: ChatModel, docs_dir: Path = DOCS_DIR) -> list[RewriteRes
     for path in sorted(docs_dir.glob("*.md")):
         before = path.read_text()
         params = RewriteParams(tone="plain", language=path.name.split("-", 1)[0])
-        after, warnings, _ = await rewrite_markdown(llm, before, params)
+        after, warnings, _ = await rewrite_markdown(
+            llm, before, params, settings.llm_concurrency
+        )
         failed = [name for name, check in CHECKS.items() if not check(before, after)]
         failed += [f"warning: {warning}" for warning in warnings]
         results.append(RewriteResult(path.name, failed))

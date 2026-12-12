@@ -46,7 +46,11 @@ async def translate_file(
         target_language=target_language,
         model_name=model_name,
     )
-    translate_service = TranslateService(service, model_name=translation_req.model_name)
+    translate_service = TranslateService(
+        service,
+        model_name=translation_req.model_name,
+        concurrency=settings.llm_concurrency,
+    )
     if not translate_service.model_name:
         raise ApiError(
             400,

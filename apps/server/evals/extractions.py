@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.core.config import settings
 from src.domain.document import SourceInfo
 from src.domain.ports import ChatModel
 from src.extractors.markdown import MIME_TYPE, markdown_document
@@ -62,7 +63,7 @@ async def evaluate(llm: ChatModel, path: Path = DOC) -> ExtractionResult:
     doc = markdown_document(raw.decode(), source)
     params = ExtractParams.model_validate({"schema": SCHEMA})
     try:
-        value, _ = await extract_value(llm, doc, params)
+        value, _ = await extract_value(llm, doc, params, settings.llm_concurrency)
     except InvalidReply:
         return ExtractionResult(path.name, None, ["invalid reply, twice"])
     failed = schema_errors(schema_validator(SCHEMA), value)

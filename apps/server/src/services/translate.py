@@ -35,10 +35,13 @@ class TranslateService:
         service: ChatModel,
         model_name: str | None = None,
         temperature: float = 0.6,
+        concurrency: int = 4,
     ) -> None:
         self.service = service
         self.model_name = model_name or settings.openai_model
         self.temperature = temperature
+        # LLM calls run at once on the chunks of one document.
+        self.concurrency = concurrency
 
     async def translate_chunk(
         self, chunk: str, source_language: str, target_language: str, usage: TokenUsage
@@ -89,7 +92,7 @@ class TranslateService:
                 chunk, source_language, target_language, usage
             ),
             step="Translation",
-            concurrency=settings.llm_concurrency,
+            concurrency=self.concurrency,
         )
         usage.log("Translation", len(chunks), TRANSLATE_PROMPT.id)
         return TranslateResult(

@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 
 import pytest
@@ -88,12 +89,10 @@ def test_progress_reaches_100_and_names_the_failed_chunk(stream, ai):
     assert "Partie3 FAIL" in events[-1]["result"]["formatted_content"]
 
 
-def test_translation_runs_chunks_concurrently_in_order(ai, monkeypatch):
-    monkeypatch.setattr(settings, "llm_concurrency", 4)
+def test_translation_runs_chunks_concurrently_in_order(ai):
+    service = TranslateService(ai, model_name="m", concurrency=4)
 
-    result = asyncio.run(
-        TranslateService(ai, model_name="m").translate_markdown(TEN_CHUNKS, "fr", "en")
-    )
+    result = asyncio.run(service.translate_markdown(TEN_CHUNKS, "fr", "en"))
 
     assert ai.max_in_flight == 4
     parts = [p.split(" ")[0] for p in result.content.split("\n\n")]
@@ -161,38 +160,46 @@ class SlowService(FakeAIService):
         return self.reply(messages, model)
 
 
-def test_systemic_provider_error_cancels_the_pending_translation_calls(monkeypatch):
+def test_systemic_provider_error_cancels_the_pending_translation_calls():
     from src.services.openai import ProviderError
 
-    monkeypatch.setattr(settings, "llm_concurrency", 10)
     service = SlowService(ProviderError("bad key"))
     content = TEN_CHUNKS.replace("Partie0 ", "Partie0 FAIL ")
+    translate = TranslateService(service, concurrency=10)
 
     async def run():
         with pytest.raises(ProviderError):
-            await TranslateService(service).translate_markdown(content, "fr", "en")
+            await translate.translate_markdown(content, "fr", "en")
         await asyncio.sleep(0.3)  # time for the others, were they still running
 
     asyncio.run(run())
     assert service.finished == []
 
 
-def test_systemic_provider_error_cancels_the_pending_enhancement_calls(monkeypatch):
+def test_systemic_provider_error_cancels_the_pending_enhancement_calls():
+    from src.core.plugins import PLUGINS
+    from src.domain.ports import ExtractOptions, RunContext
+    from src.extractors.markdown import MarkdownExtractor
     from src.services.openai import ProviderError
-    from src.services.vitepress import format_document
 
-    monkeypatch.setattr(settings, "llm_concurrency", 10)
     service = SlowService(ProviderError("bad key"))
     content = TEN_CHUNKS.replace("Partie0 ", "Partie0 FAIL ")
+    enhance = PLUGINS.processor("enhance")
 
     async def run():
-        result = await format_document(service, content, clean=False)
-        await asyncio.sleep(0.3)
-        return result
+        doc = await MarkdownExtractor().extract(
+            io.BytesIO(content.encode()), ExtractOptions()
+        )
+        ctx = RunContext(llm=service, llm_concurrency=10)
+        artifact = await enhance.run(doc, enhance.params_model(), ctx)
+        await asyncio.sleep(0.3)  # time for the others, were they still running
+        return artifact
 
-    result = asyncio.run(run())
+    artifact = asyncio.run(run())
     assert service.finished == []
-    assert result.warnings == ["Enhancement stopped: the AI provider refused the call"]
+    assert artifact.warnings == [
+        "Enhancement stopped: the AI provider refused the call"
+    ]
 
 
 def test_one_unavailable_translation_chunk_keeps_its_source(ai):

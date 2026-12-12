@@ -6,7 +6,6 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
-from src.core.config import settings
 from src.core.telemetry import traced_completion
 from src.domain.ports import ChatModel
 from src.markdown.chunking import reply_budget, split_into_chunks
@@ -233,8 +232,9 @@ async def iter_enhance(
     warnings: list[str],
     usage: TokenUsage,
     language: str,
+    concurrency: int,
 ) -> AsyncGenerator[dict]:
-    """Enhance the pieces, LLM_CONCURRENCY at a time; a piece that fails is kept.
+    """Enhance the pieces, `concurrency` at a time; a piece that fails is kept.
 
     No health check first: an unreachable provider shows on the first call,
     which skips the pieces still pending.
@@ -264,7 +264,7 @@ async def iter_enhance(
                 chunks,
                 lambda chunk: enhance_chunk(service, chunk, usage, language),
                 step="Enhancement",
-                concurrency=settings.llm_concurrency,
+                concurrency=concurrency,
                 on_provider_failure="keep",
                 on_done=on_done,
             )
