@@ -133,7 +133,7 @@ def test_unreachable_ai_is_skipped_with_a_warning(client, ai):
     assert "ai_skipped" in [e["status"] for e in events]
     assert events[-1]["result"]["formatted_content"] == "FAIL"
     assert events[-1]["result"]["warnings"] == [
-        "Service AI non disponible, amélioration ignorée"
+        "Enhancement skipped: the AI service is unavailable"
     ]
 
 
