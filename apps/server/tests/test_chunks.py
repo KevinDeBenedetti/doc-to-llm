@@ -1,3 +1,8 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -151,3 +156,28 @@ def test_a_rewrite_chunk_carries_its_pages_and_heading_path():
         ("# Guide\n\nIntro.\n\n## Install", (1, 2), ("Guide",)),
         ("x" * 50, (3,), ("Guide", "Install")),
     ]
+
+
+# A prefix, then one character repeated, then an end that is never it.
+HOSTILE_LINES = {
+    "heading_spaces": ("# a", " "),
+    "heading_hashes": ("# a", "#"),
+    "indented": ("", " "),
+    "list_digits": ("", "0"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(HOSTILE_LINES))
+def test_a_hostile_line_is_cut_in_linear_time(name):
+    prefix, repeated = HOSTILE_LINES[name]
+    # A regex holds the GIL: only a child process can be stopped on time.
+    script = (
+        "from src.markdown.chunking import split_into_chunks\n"
+        f"split_into_chunks({prefix!r} + {repeated!r} * 200_000 + 'x')\n"
+    )
+    subprocess.run(  # noqa: S603 - a fixed command, constants only
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        timeout=20,
+    )

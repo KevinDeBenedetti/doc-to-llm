@@ -15,7 +15,7 @@ def normalize_newlines(content: str) -> str:
 
 
 # A fence line, at any indentation.
-FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
 def code_flags(
@@ -52,14 +52,27 @@ def code_lines(lines: list[str]) -> list[bool]:
     return code_flags(lines)[0]
 
 
-HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
-LIST_ITEM = re.compile(r"([-*+]|\d+[.)])\s")
+HEADING = re.compile(r"^(#{1,6})\s+")
+LIST_ITEM = re.compile(r"^([-*+]|\d+[.)])\s")
+
+
+def heading(line: str) -> tuple[int, str] | None:
+    """The level and title of an ATX heading line, or None for another line.
+
+    The closing `#`s and the whitespace around them are not part of the title.
+    Stripped as strings, not by a regex: one that backtracks over trailing
+    whitespace takes cubic time on a long line.
+    """
+    match = HEADING.match(line)
+    if match is None:
+        return None
+    return len(match.group(1)), line[match.end() :].rstrip().rstrip("#").rstrip()
 
 
 def _kind(first: str) -> tuple[BlockKind, int | None]:
     line = first.lstrip(" ")
-    if heading := HEADING.match(line):
-        return "heading", len(heading.group(1))
+    if found := heading(line):
+        return "heading", found[0]
     if line.startswith(("```", "~~~")):
         return "code", None
     if LIST_ITEM.match(line):
@@ -101,7 +114,7 @@ def markdown_blocks(text: str) -> list[Block]:
         markdown = "\n".join(group)
         first = next((line for line in group if line.strip()), "")
         kind, level = _kind(first)
-        title = HEADING.match(first.lstrip(" "))
-        plain = title.group(2) if kind == "heading" and title else markdown.strip()
+        title = heading(first.lstrip(" "))
+        plain = title[1] if kind == "heading" and title else markdown.strip()
         blocks.append(Block(kind=kind, text=plain, level=level, markdown=markdown))
     return blocks
