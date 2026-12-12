@@ -10,7 +10,6 @@ dynamic references nor regular expressions.
 
 import json
 import math
-from contextlib import aclosing
 from dataclasses import asdict
 from typing import Annotated, Any, Literal
 
@@ -31,7 +30,7 @@ from src.markdown.chunking import (
     reply_budget,
     split_into_chunks,
 )
-from src.services.concurrency import map_bounded
+from src.services.chunked import map_reduce
 from src.services.prompts import fence, load_prompt
 from src.services.structured import ask_for_json, json_call_tokens, parse_json
 from src.services.usage import TokenUsage
@@ -219,23 +218,20 @@ async def extract_value(
         usage.log("Extraction", 1, EXTRACT_PROMPT.id)
         return value, usage
     chunks = split_into_chunks(text)
-    parts: list[Any] = [None] * len(chunks)
-    outcomes = map_bounded(
+
+    async def merge(parts: list[Any]) -> Any:
+        merged = "\n\n".join(
+            f"Part {number}/{len(parts)}:\n{json.dumps(part, ensure_ascii=False)}"
+            for number, part in enumerate(parts, start=1)
+        )
+        return await _ask(llm, "merge", merged, params, usage)
+
+    value = await map_reduce(
         chunks,
         lambda chunk: _ask(llm, "part", chunk, params, usage),
-        settings.llm_concurrency,
+        merge,
+        concurrency=settings.llm_concurrency,
     )
-    # aclosing: raising out of the loop cancels the pending calls right away.
-    async with aclosing(outcomes):
-        async for outcome in outcomes:
-            if outcome.error is not None:
-                raise outcome.error
-            parts[outcome.index] = outcome.value
-    merged = "\n\n".join(
-        f"Part {number}/{len(parts)}:\n{json.dumps(part, ensure_ascii=False)}"
-        for number, part in enumerate(parts, start=1)
-    )
-    value = await _ask(llm, "merge", merged, params, usage)
     usage.log("Extraction", len(chunks) + 1, EXTRACT_PROMPT.id)
     return value, usage
 

@@ -9,7 +9,6 @@ text has; a point citing others loses that citation, with a warning.
 """
 
 import json
-from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from typing import Annotated, Literal
 
@@ -29,7 +28,7 @@ from src.markdown.chunking import (
 )
 from src.markdown.structure import code_flags
 from src.schemas.translate import LanguageCode
-from src.services.concurrency import map_bounded
+from src.services.chunked import map_reduce
 from src.services.prompts import fence, load_prompt
 from src.services.structured import ask_for_json, json_call_tokens, parse_reply
 from src.services.usage import TokenUsage
@@ -233,26 +232,23 @@ async def summarize_document(
         summary, dropped = _cited(reply, whole, params.style, "Summary point")
         return summary, dropped, usage
 
-    partials: list[SummaryReply | None] = [None] * len(parts)
     warnings: list[str] = []
-    outcomes = map_bounded(
+
+    async def merge(replies: list[SummaryReply]) -> SummaryReply:
+        summaries = []
+        for index, partial in enumerate(replies):
+            label = f"Part {index + 1}/{len(parts)}, point"
+            cited, dropped = _cited(partial, parts[index], params.style, label)
+            summaries.append(cited)
+            warnings.extend(dropped)
+        return await _ask(llm, "merge", _merge_text(summaries), whole, params, usage)
+
+    reply = await map_reduce(
         parts,
         lambda part: _ask(llm, "summarize", part.text, part, params, usage),
-        settings.llm_concurrency,
+        merge,
+        concurrency=settings.llm_concurrency,
     )
-    # aclosing: raising out of the loop cancels the pending calls right away.
-    async with aclosing(outcomes):
-        async for outcome in outcomes:
-            if outcome.error is not None:
-                raise outcome.error
-            if outcome.value is not None:
-                label = f"Part {outcome.index + 1}/{len(parts)}, point"
-                partials[outcome.index], dropped = _cited(
-                    outcome.value, parts[outcome.index], params.style, label
-                )
-                warnings += dropped
-    summaries = [partial for partial in partials if partial is not None]
-    reply = await _ask(llm, "merge", _merge_text(summaries), whole, params, usage)
     usage.log("Summary", len(parts) + 1, SUMMARIZE_PROMPT.id)
     summary, dropped = _cited(reply, whole, params.style, "Summary point")
     return summary, warnings + dropped, usage

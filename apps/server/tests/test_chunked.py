@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from src.services.chunked import rewrite_each
+from src.services.chunked import map_reduce, rewrite_each
 from src.services.openai import ProviderError, ProviderUnavailable
 
 
@@ -141,3 +141,40 @@ def test_on_done_hears_of_every_chunk_as_it_ends():
 
     assert heard == [1, 2, 3]
     assert result.stopped is None
+
+
+def reduce(parts, ask, merge, concurrency=4):
+    return asyncio.run(map_reduce(parts, ask, merge, concurrency=concurrency))
+
+
+def test_the_merge_gets_every_reply_in_the_order_of_its_part():
+    async def ask(part):
+        # The first part ends last: the merge still gets it first.
+        await asyncio.sleep(0.02 if part == "a" else 0)
+        return part.upper()
+
+    async def merge(replies):
+        return "+".join(replies)
+
+    assert reduce(["a", "b", "c"], ask, merge) == "A+B+C"
+
+
+def test_a_part_that_fails_fails_the_step_and_cancels_the_others():
+    finished = []
+
+    async def ask(part):
+        if part == "fails":
+            raise RuntimeError("boom")
+        await asyncio.sleep(0.05)
+        finished.append(part)
+
+    async def merge(replies):
+        raise AssertionError("no merge without every part")
+
+    async def run_and_wait():
+        with pytest.raises(RuntimeError, match="boom"):
+            await map_reduce(["fails", "b", "c"], ask, merge, concurrency=3)
+        await asyncio.sleep(0.1)
+
+    asyncio.run(run_and_wait())
+    assert finished == []
