@@ -216,7 +216,7 @@ async def _ask(
 
 
 async def summarize_document(
-    llm: ChatModel, doc: Document, params: SummarizeParams
+    llm: ChatModel, doc: Document, params: SummarizeParams, concurrency: int
 ) -> tuple[SummaryReply, list[str], TokenUsage]:
     """The checked summary of `doc`, its warnings and the tokens spent.
 
@@ -247,7 +247,7 @@ async def summarize_document(
         parts,
         lambda part: _ask(llm, "summarize", part.text, part, params, usage),
         merge,
-        concurrency=settings.llm_concurrency,
+        concurrency=concurrency,
     )
     usage.log("Summary", len(parts) + 1, SUMMARIZE_PROMPT.id)
     summary, dropped = _cited(reply, whole, params.style, "Summary point")
@@ -286,7 +286,9 @@ class Summarize:
 
     async def run(self, doc: Document, params: BaseModel, ctx: RunContext) -> Artifact:
         params = params_of(params, SummarizeParams)
-        summary, warnings, usage = await summarize_document(ctx.llm, doc, params)
+        summary, warnings, usage = await summarize_document(
+            ctx.llm, doc, params, ctx.llm_concurrency
+        )
         return Artifact(
             document=markdown_document(summary_markdown(summary), doc.source),
             warnings=warnings,

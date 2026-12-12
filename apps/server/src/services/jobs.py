@@ -626,7 +626,11 @@ class JobService:
         artifact = await run_steps(
             self.registry.resolve(spec),
             doc,
-            RunContext(llm=llm, emit=await self._emitter(job.id)),
+            RunContext(
+                llm=llm,
+                emit=await self._emitter(job.id),
+                llm_concurrency=settings.llm_concurrency,
+            ),
         )
         outputs = []
         for export_format in spec.exports:

@@ -40,6 +40,8 @@ class RunContext:
 
     llm: ChatModel
     emit: Emit = field(default=ignore_event)
+    # LLM calls one step runs at once on the chunks of a document.
+    llm_concurrency: int = 4
 
 
 @dataclass(frozen=True)

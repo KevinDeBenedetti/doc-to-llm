@@ -42,7 +42,13 @@ class Enhance:
         usage = TokenUsage()
         model_name = settings.openai_model or "AI"
         async for event in iter_enhance(
-            ctx.llm, content, model_name, warnings, usage, params.language
+            ctx.llm,
+            content,
+            model_name,
+            warnings,
+            usage,
+            params.language,
+            ctx.llm_concurrency,
         ):
             content = event.get("enhanced_content", content)
             await ctx.emit(event)

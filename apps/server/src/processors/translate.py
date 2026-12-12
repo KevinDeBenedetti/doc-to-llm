@@ -50,7 +50,9 @@ class Translate:
 
     async def run(self, doc: Document, params: BaseModel, ctx: RunContext) -> Artifact:
         params = params_of(params, TranslateParams)
-        service = TranslateService(ctx.llm, model_name=params.model_name)
+        service = TranslateService(
+            ctx.llm, model_name=params.model_name, concurrency=ctx.llm_concurrency
+        )
         result = await service.translate_markdown(
             doc.to_markdown(), params.source_language, params.target_language
         )

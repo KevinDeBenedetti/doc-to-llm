@@ -10,6 +10,7 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.core.config import settings
 from src.domain.document import SourceInfo
 from src.domain.ports import ChatModel
 from src.extractors.markdown import MIME_TYPE, markdown_document
@@ -46,7 +47,9 @@ async def evaluate(llm: ChatModel, docs_dir: Path = DOCS_DIR) -> list[SummaryRes
             style="key_points", language=path.name.split("-", 1)[0]
         )
         try:
-            summary, warnings, _ = await summarize_document(llm, doc, params)
+            summary, warnings, _ = await summarize_document(
+                llm, doc, params, settings.llm_concurrency
+            )
         except InvalidReply:
             results.append(SummaryResult(path.name, 0, 0, ["invalid reply, twice"]))
             continue

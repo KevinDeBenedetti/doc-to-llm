@@ -205,7 +205,7 @@ async def _ask(
 
 
 async def extract_value(
-    llm: ChatModel, doc: Document, params: ExtractParams
+    llm: ChatModel, doc: Document, params: ExtractParams, concurrency: int
 ) -> tuple[Any, TokenUsage]:
     """The validated value of `doc` and the tokens spent.
 
@@ -230,7 +230,7 @@ async def extract_value(
         chunks,
         lambda chunk: _ask(llm, "part", chunk, params, usage),
         merge,
-        concurrency=settings.llm_concurrency,
+        concurrency=concurrency,
     )
     usage.log("Extraction", len(chunks) + 1, EXTRACT_PROMPT.id)
     return value, usage
@@ -263,7 +263,7 @@ class Extract:
 
     async def run(self, doc: Document, params: BaseModel, ctx: RunContext) -> Artifact:
         params = params_of(params, ExtractParams)
-        value, usage = await extract_value(ctx.llm, doc, params)
+        value, usage = await extract_value(ctx.llm, doc, params, ctx.llm_concurrency)
         return Artifact(
             document=doc,
             usage=asdict(usage),

@@ -62,7 +62,11 @@ async def run_markdown_pipeline(
     doc = await PLUGINS.extractor_for(MIME_TYPE).extract(
         io.BytesIO(content.encode("utf-8")), ExtractOptions(filename=filename)
     )
-    return await run_steps(steps, doc, RunContext(llm=llm, emit=emit))
+    return await run_steps(
+        steps,
+        doc,
+        RunContext(llm=llm, emit=emit, llm_concurrency=settings.llm_concurrency),
+    )
 
 
 def export_text(artifact: Artifact, export_format: str) -> str:

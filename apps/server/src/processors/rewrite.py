@@ -164,7 +164,7 @@ async def _rewrite_chunk(
 
 
 async def rewrite_markdown(
-    llm: ChatModel, content: str, params: RewriteParams
+    llm: ChatModel, content: str, params: RewriteParams, concurrency: int
 ) -> tuple[str, list[str], TokenUsage]:
     """The rewritten Markdown, its warnings and the tokens spent.
 
@@ -179,7 +179,7 @@ async def rewrite_markdown(
         chunks,
         lambda chunk: _rewrite_chunk(llm, chunk, params, usage),
         step="Rewrite",
-        concurrency=settings.llm_concurrency,
+        concurrency=concurrency,
         check=structure_problem,
     )
     usage.log("Rewrite", len(chunks), REWRITE_PROMPT.id)
@@ -217,7 +217,9 @@ class Rewrite:
     async def run(self, doc: Document, params: BaseModel, ctx: RunContext) -> Artifact:
         params = params_of(params, RewriteParams)
         before = doc.to_markdown()
-        after, warnings, usage = await rewrite_markdown(ctx.llm, before, params)
+        after, warnings, usage = await rewrite_markdown(
+            ctx.llm, before, params, ctx.llm_concurrency
+        )
         rewritten = markdown_document(after, doc.source)
         return Artifact(
             document=rewritten,

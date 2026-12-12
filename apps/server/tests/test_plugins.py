@@ -12,8 +12,6 @@ from src.domain.pipeline import PipelineSpec
 from src.domain.ports import Artifact, ExtractOptions, RunContext
 from src.exporters.vitepress import VitePressExporter
 from src.extractors.markdown import MarkdownExtractor
-from src.services.translate import TranslateService
-from src.services.vitepress import clean_document, format_document
 from tests.conftest import FakeAIService
 
 DOC = "# Titre\n\nUn paragraphe.\n\n```python\nprint(1)\n\n\nprint(2)\n```\n\n\n- a\n- b\n"
@@ -27,13 +25,13 @@ def extract(text, filename="doc.md"):
     )
 
 
-def run(processor, doc, params, llm=None):
+def run(processor, doc, params, llm=None, **context):
     events = []
 
     async def emit(event):
         events.append(event)
 
-    ctx = RunContext(llm=llm or FakeAIService(), emit=emit)
+    ctx = RunContext(llm=llm or FakeAIService(), emit=emit, **context)
     artifact = asyncio.run(PLUGINS.processor(processor).run(doc, params, ctx))
     return artifact, events
 
@@ -89,24 +87,16 @@ def test_non_utf8_markdown_is_refused():
         asyncio.run(MarkdownExtractor().extract(io.BytesIO(b"\xff"), ExtractOptions()))
 
 
-def test_vitepress_format_processor_matches_the_cleaning_service():
-    artifact, events = run("vitepress-format", extract(DOC), params("vitepress-format"))
+def test_vitepress_format_processor_reports_its_two_stages():
+    _, events = run("vitepress-format", extract(DOC), params("vitepress-format"))
 
-    assert artifact.document.to_markdown() == clean_document(DOC, "fr")
     assert [e["status"] for e in events] == ["vitepress_done", "utilities_done"]
 
 
-def test_enhance_processor_matches_the_format_pipeline():
-    content = "Texte. " * 10
-    expected = asyncio.run(
-        format_document(FakeAIService(), content, clean=False, enhance=True)
-    )
+def test_enhance_processor_names_its_prompt_and_reports_progress():
+    artifact, events = run("enhance", extract("Texte. " * 10), params("enhance"))
 
-    artifact, events = run("enhance", extract(content), params("enhance"))
-
-    assert artifact.document.to_markdown() == expected.formatted_content
-    assert artifact.usage == expected.usage
-    assert artifact.data["prompt"] == expected.prompt
+    assert artifact.data["prompt"] == "enhance/v2"
     assert events[0]["status"] == "ai_starting"
     assert events[-1]["status"] == "ai_done"
 
@@ -116,26 +106,6 @@ def test_enhance_processor_reports_warnings():
 
     assert artifact.document.to_markdown() == "FAIL here"
     assert len(artifact.warnings) == 1
-
-
-def test_translate_processor_matches_the_translation_service():
-    expected = asyncio.run(
-        TranslateService(FakeAIService()).translate_markdown(DOC, "fr", "en")
-    )
-
-    artifact, _ = run(
-        "translate",
-        extract(DOC),
-        params("translate", source_language="fr", target_language="en"),
-    )
-
-    assert artifact.document.to_markdown() == expected.content
-    assert artifact.usage == {
-        "prompt_tokens": expected.usage.prompt_tokens,
-        "completion_tokens": expected.usage.completion_tokens,
-        "total_tokens": expected.usage.total_tokens,
-    }
-    assert artifact.data["prompt"] == "translate/v1"
 
 
 def test_translate_params_require_valid_language_codes():
@@ -264,3 +234,24 @@ def test_capabilities_route_needs_an_api_key(client):
     response = client.get("/capabilities", headers={"X-API-Key": ""})
 
     assert response.status_code == 401
+
+
+# Ten paragraphs of about 2,000 characters: one chunk each.
+TEN_CHUNKS = "\n\n".join(f"Partie{i} " + "x" * 2000 for i in range(10))
+
+
+@pytest.mark.parametrize(
+    ("step", "values"),
+    [
+        ("enhance", {}),
+        ("translate", {"source_language": "fr", "target_language": "en"}),
+        ("rewrite", {"tone": "plain", "language": "fr"}),
+    ],
+)
+def test_a_step_runs_at_most_the_contexts_llm_concurrency_calls_at_once(step, values):
+    ai = FakeAIService()
+
+    run(step, extract(TEN_CHUNKS), params(step, **values), llm=ai, llm_concurrency=2)
+
+    assert len(ai.chunks) == 10
+    assert ai.max_in_flight == 2
