@@ -9,7 +9,7 @@ import asyncio
 import io
 from collections.abc import AsyncGenerator
 from contextlib import suppress
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 
 from src.core.config import settings
 from src.core.plugins import PLUGINS
@@ -28,10 +28,22 @@ from src.services.usage import TokenUsage
 from src.services.vitepress import (
     DEFAULT_LANGUAGE,
     ENHANCE_PROMPT,
-    FormatResult,
     extract_sections,
     progress_event,
 )
+
+
+@dataclass
+class FormatResult:
+    formatted_content: str
+    summary: str
+    word_count: int
+    sections: list[str]
+    warnings: list[str] = field(default_factory=list)
+    # A TokenUsage as a dict, so the result travels in the progress events.
+    usage: dict[str, int] = field(default_factory=lambda: asdict(TokenUsage()))
+    # The prompt that enhanced the document, `<name>/<version>`; None without AI.
+    prompt: str | None = None
 
 
 async def run_markdown_pipeline(
