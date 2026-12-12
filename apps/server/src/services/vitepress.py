@@ -2,8 +2,7 @@ import logging
 import re
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
-from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
 from src.core.config import settings
@@ -15,6 +14,9 @@ from src.services.concurrency import map_bounded
 from src.services.openai import ProviderUnavailable, is_systemic
 from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
+
+if TYPE_CHECKING:
+    from src.services.pipeline import FormatResult
 
 logger = logging.getLogger(__name__)
 
@@ -171,19 +173,6 @@ def add_vitepress_utilities(content: str) -> str:
     return "\n".join(enhanced_lines)
 
 
-@dataclass
-class FormatResult:
-    formatted_content: str
-    summary: str
-    word_count: int
-    sections: list[str]
-    warnings: list[str] = field(default_factory=list)
-    # A TokenUsage as a dict, so the result travels in the progress events.
-    usage: dict[str, int] = field(default_factory=lambda: asdict(TokenUsage()))
-    # The prompt that enhanced the document, `<name>/<version>`; None without AI.
-    prompt: str | None = None
-
-
 def clean_document(content: str, language: str = DEFAULT_LANGUAGE) -> str:
     """Apply the formatting rules and the VitePress utilities, without the AI."""
     return add_vitepress_utilities(format_vitepress_markdown(content, language))
@@ -319,7 +308,7 @@ async def format_document(
     clean: bool = True,
     enhance: bool = True,
     language: str = DEFAULT_LANGUAGE,
-) -> FormatResult:
+) -> "FormatResult":
     """Run the format pipeline (`src/services/pipeline.py`) and return its result."""
     # Imported here: the pipeline's plugins import this module.
     from src.services import pipeline
