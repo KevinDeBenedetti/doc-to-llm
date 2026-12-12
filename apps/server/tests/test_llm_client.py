@@ -83,7 +83,7 @@ def test_progress_reaches_100_and_names_the_failed_chunk(stream, ai):
     assert events[-1]["progress"] == 100
     assert [e["status"] for e in events].count("ai_processing") == 10
     assert events[-1]["result"]["warnings"] == [
-        "Erreur AI sur le chunk 4/10, contenu original conservé"
+        "Enhancement failed on chunk 4/10, source text kept"
     ]
     assert "Partie3 FAIL" in events[-1]["result"]["formatted_content"]
 
@@ -192,7 +192,7 @@ def test_systemic_provider_error_cancels_the_pending_enhancement_calls(monkeypat
 
     result = asyncio.run(run())
     assert service.finished == []
-    assert result.warnings == ["Erreur du fournisseur AI, amélioration arrêtée"]
+    assert result.warnings == ["Enhancement stopped: the AI provider refused the call"]
 
 
 def test_one_unavailable_translation_chunk_keeps_its_source(ai):
@@ -227,6 +227,6 @@ def test_one_unavailable_enhancement_chunk_is_named(stream, ai):
     events = stream(TEN_CHUNKS.replace("Partie7 ", "Partie7 FAIL "))
 
     assert events[-1]["result"]["warnings"] == [
-        "Service AI non disponible sur le chunk 8/10, contenu original conservé"
+        "Enhancement failed on chunk 8/10, source text kept"
     ]
     assert "PARTIE6" in events[-1]["result"]["formatted_content"]

@@ -1,7 +1,8 @@
+import asyncio
 import logging
 import re
 from collections.abc import AsyncGenerator
-from contextlib import aclosing
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -10,8 +11,7 @@ from src.core.telemetry import traced_completion
 from src.domain.ports import ChatModel
 from src.markdown.chunking import reply_budget, split_into_chunks
 from src.markdown.structure import code_lines
-from src.services.concurrency import map_bounded
-from src.services.openai import ProviderUnavailable, is_systemic
+from src.services.chunked import Rewritten, rewrite_each
 from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
 
@@ -244,61 +244,54 @@ async def iter_enhance(
     )
 
     chunks = split_into_chunks(content)
-    enhanced_chunks = list(chunks)
+    events: asyncio.Queue[dict | None] = asyncio.Queue()
     done = 0
-    outcomes = map_bounded(
-        chunks,
-        lambda chunk: enhance_chunk(service, chunk, usage, language),
-        settings.llm_concurrency,
-    )
-    unavailable = 0
-    # aclosing: leaving the loop early cancels the pending calls right away.
-    async with aclosing(outcomes):
-        async for outcome in outcomes:
-            label = f"chunk {outcome.index + 1}/{len(chunks)}"
-            error = outcome.error
-            if error is not None and is_systemic(error):
-                # Every other chunk would fail the same way (key, model…).
-                logger.error("AI provider refused, enhancement stopped", exc_info=error)
-                message = "Erreur du fournisseur AI, amélioration arrêtée"
-                warnings.append(message)
-                yield progress_event("ai_skipped", 85, message)
-                break
-            if isinstance(error, ProviderUnavailable):
-                unavailable += 1
-                logger.warning("AI service unavailable for %s", label, exc_info=error)
-                warnings.append(
-                    f"Service AI non disponible sur le {label}, contenu original conservé"
-                )
-            elif error is not None:
-                logger.error("AI enhancement failed for %s", label, exc_info=error)
-                warnings.append(f"Erreur AI sur le {label}, contenu original conservé")
-            elif outcome.value is None:
-                logger.warning("AI reply truncated by the token limit for %s", label)
-                warnings.append(
-                    f"Réponse AI tronquée (limite de tokens) sur le {label}, contenu original conservé"
-                )
-            else:
-                enhanced_chunks[outcome.index] = outcome.value
-            done += 1
-            yield progress_event(
+
+    def on_done(index: int, count: int) -> None:
+        nonlocal done
+        done = count
+        events.put_nowait(
+            progress_event(
                 "ai_processing",
                 60 + (done / len(chunks)) * 25,
-                f"Traitement {model_name}: {label}",
+                f"Traitement {model_name}: chunk {index + 1}/{len(chunks)}",
             )
-    if chunks and unavailable == len(chunks):
-        # Not one chunk got through: one warning says it all.
-        message = "Service AI non disponible, amélioration ignorée"
-        warnings[:] = [w for w in warnings if "non disponible sur le" not in w]
-        warnings.append(message)
-        yield progress_event("ai_skipped", 85, message)
+        )
+
+    async def enhance_all() -> Rewritten:
+        try:
+            return await rewrite_each(
+                chunks,
+                lambda chunk: enhance_chunk(service, chunk, usage, language),
+                step="Enhancement",
+                concurrency=settings.llm_concurrency,
+                on_provider_failure="keep",
+                on_done=on_done,
+            )
+        finally:
+            events.put_nowait(None)
+
+    # The calls run in a task so their progress reaches the caller as each
+    # chunk ends; closing this generator early cancels them.
+    task = asyncio.create_task(enhance_all())
+    try:
+        while (event := await events.get()) is not None:
+            yield event
+        result = await task
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+    warnings.extend(result.warnings)
+    if result.stopped:
+        yield progress_event("ai_skipped", 85, result.stopped)
     usage.log("Formatting", done, ENHANCE_PROMPT.id)
 
     yield progress_event(
         "ai_done",
         85,
         f"Amélioration {model_name} terminée",
-        enhanced_content="\n\n".join(enhanced_chunks),
+        enhanced_content=result.text,
     )
 
 

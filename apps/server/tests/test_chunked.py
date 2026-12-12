@@ -103,3 +103,41 @@ def test_the_provider_unavailable_for_some_chunks_only_warns():
 
 def test_no_chunk_gives_an_empty_text():
     assert run([], upper).text == ""
+
+
+def test_keep_mode_stops_on_a_systemic_error_and_keeps_every_source():
+    async def call(chunk):
+        raise ProviderError("bad key")
+
+    result = run(["a", "b"], call, step="Enhancement", on_provider_failure="keep")
+
+    assert result.text == "a\n\nb"
+    assert result.warnings == ["Enhancement stopped: the AI provider refused the call"]
+    assert result.stopped == "Enhancement stopped: the AI provider refused the call"
+
+
+def test_keep_mode_says_once_that_the_provider_was_unavailable_for_every_chunk():
+    async def call(chunk):
+        raise ProviderUnavailable("down")
+
+    result = run(["a", "b"], call, step="Enhancement", on_provider_failure="keep")
+
+    assert result.text == "a\n\nb"
+    assert result.warnings == ["Enhancement skipped: the AI service is unavailable"]
+    assert result.stopped == "Enhancement skipped: the AI service is unavailable"
+
+
+def test_on_done_hears_of_every_chunk_as_it_ends():
+    heard = []
+
+    async def call(chunk):
+        if chunk == "fails":
+            raise RuntimeError("boom")
+        return chunk
+
+    result = run(
+        ["a", "fails", "c"], call, on_done=lambda index, done: heard.append(done)
+    )
+
+    assert heard == [1, 2, 3]
+    assert result.stopped is None
