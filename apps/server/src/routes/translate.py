@@ -3,12 +3,15 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form
+from pydantic import ValidationError
 
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.plugins import PLUGINS
 from src.domain.pipeline import PipelineSpec
 from src.markdown.chunking import split_into_chunks
 from src.routes.deps import LLMService
+from src.routes.errors import api_error_of
 from src.routes.limits import refuse_over_chunk_cap
 from src.routes.uploads import TextUpload, read_text_upload
 from src.schemas.translate import (
@@ -18,9 +21,9 @@ from src.schemas.translate import (
     TranslateResponse,
 )
 from src.schemas.usage import Usage
-from src.services.openai import ProviderError
-from src.services.pipeline import export_text, run_markdown_pipeline
-from src.services.translate import TRANSLATE_PROMPT, TranslateService
+from src.services.pipeline import markdown_document
+from src.services.runner import limits_from_settings, run_pipeline
+from src.services.translate import TRANSLATE_PROMPT
 from src.services.usage import TokenUsage
 
 router = APIRouter()
@@ -46,24 +49,13 @@ async def translate_file(
         target_language=target_language,
         model_name=model_name,
     )
-    translate_service = TranslateService(
-        service,
-        model_name=translation_req.model_name,
-        concurrency=settings.llm_concurrency,
-    )
-    if not translate_service.model_name:
+    model = translation_req.model_name or settings.openai_model
+    if not model:
         raise ApiError(
             400,
             "model_required",
             "model_name is required when neither OPENAI_MODEL nor OPENAI_LLM_MODEL"
             " is set",
-        )
-    if translate_service.model_name not in settings.selectable_models:
-        raise ApiError(
-            400,
-            "model_not_allowed",
-            f"model_name {translate_service.model_name!r} is not allowed; "
-            "pick one of ALLOWED_MODELS",
         )
     refuse_over_chunk_cap(len(split_into_chunks(translation_req.content)))
 
@@ -75,32 +67,47 @@ async def translate_file(
                     "params": {
                         "source_language": translation_req.source_language,
                         "target_language": translation_req.target_language,
-                        "model_name": translate_service.model_name,
+                        "model_name": model,
                     },
                 }
             ],
             "exports": ["vitepress"],
         }
     )
+    try:
+        # The translate step's params hold the only list of allowed models.
+        PLUGINS.resolve(spec)
+    except ValidationError as error:
+        raise ApiError(400, "model_not_allowed", _first_problem(error)) from None
 
     logger.info("Translating %s (%d characters)", upload.filename, len(upload.content))
+    doc = await markdown_document(translation_req.content, upload.filename)
     try:
-        artifact = await run_markdown_pipeline(
-            spec, translation_req.content, service, filename=upload.filename
+        result = await run_pipeline(doc, spec, service, limits=limits_from_settings())
+    except Exception as error:
+        answer = api_error_of(
+            error, code="translation_failed", detail="Translation failed"
         )
-        translated = export_text(artifact, "vitepress")
-    except ProviderError:
-        raise  # answered 502 / 503 by the app's handler
-    except Exception as e:
-        logger.exception("Translation failed")
-        raise ApiError(500, "translation_failed", "Translation failed") from e
+        if answer.status_code == 500:
+            logger.exception("Translation failed")
+        else:
+            logger.warning("Translation failed: %s", answer.code, exc_info=error)
+        raise answer from error
+    artifact = result.artifact
+    [export] = result.exports
 
     return TranslateResponse(
-        translated_content=translated,
+        translated_content=export.body.decode("utf-8"),
         source_language=translation_req.source_language,
         target_language=translation_req.target_language,
-        model_used=translate_service.model_name,
+        model_used=model,
         warnings=artifact.warnings,
         usage=Usage(**asdict(TokenUsage.from_counts(artifact.usage))),
         prompt=artifact.data.get("prompt", TRANSLATE_PROMPT.id),
     )
+
+
+def _first_problem(error: ValidationError) -> str:
+    """The message of the first param the translate step refused."""
+    message = str(error.errors()[0]["msg"])
+    return message.removeprefix("Value error, ")
