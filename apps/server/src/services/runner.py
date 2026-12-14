@@ -8,6 +8,7 @@ run (scheduling and storage for a job, the HTTP answer for a route).
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
+from src.core.config import settings
 from src.core.plugins import PLUGINS, Registry
 from src.domain.pipeline import PipelineSpec, run_steps
 from src.domain.ports import (
@@ -33,8 +34,14 @@ class RunFailed(Exception):
         self.detail = detail
 
 
-def failure_of(error: Exception) -> RunFailed:
-    """The code and message a caller sees for a run's error, never a provider's text."""
+JOB_FAILED = RunFailed("job_failed", "The job failed")
+
+
+def failure_of(error: Exception, otherwise: RunFailed = JOB_FAILED) -> RunFailed:
+    """The code and message a caller sees for a run's error, never a provider's text.
+
+    An error no rule names gets `otherwise`: each caller says what it was doing.
+    """
     match error:
         case RunFailed():
             return error
@@ -50,7 +57,7 @@ def failure_of(error: Exception) -> RunFailed:
         case ExtractionError() | UnsupportedType():
             return RunFailed("extraction_failed", str(error))
         case _:
-            return RunFailed("job_failed", "The job failed")
+            return otherwise
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,15 @@ class RunLimits:
     max_content_chars: int
     max_tokens: int
     llm_concurrency: int
+
+
+def limits_from_settings() -> RunLimits:
+    """The limits LLM_CONCURRENCY, MAX_CONTENT_CHARS and JOB_MAX_TOKENS set."""
+    return RunLimits(
+        max_content_chars=settings.max_content_chars,
+        max_tokens=settings.job_max_tokens,
+        llm_concurrency=settings.llm_concurrency,
+    )
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field
 
 from src.core.config import settings
 from src.core.plugins import PLUGINS
+from src.domain.document import Document
 from src.domain.pipeline import PipelineSpec, run_steps
 from src.domain.ports import (
     Artifact,
@@ -44,6 +45,13 @@ class FormatResult:
     usage: dict[str, int] = field(default_factory=lambda: asdict(TokenUsage()))
     # The prompt that enhanced the document, `<name>/<version>`; None without AI.
     prompt: str | None = None
+
+
+async def markdown_document(content: str, filename: str | None = None) -> Document:
+    """`content` read by the Markdown extractor, as an upload of `filename`."""
+    return await PLUGINS.extractor_for(MIME_TYPE).extract(
+        io.BytesIO(content.encode("utf-8")), ExtractOptions(filename=filename)
+    )
 
 
 async def run_markdown_pipeline(

@@ -33,7 +33,12 @@ from src.services.job_store import (
     JobStore,
     utc_now,
 )
-from src.services.runner import RunFailed, RunLimits, failure_of, run_pipeline
+from src.services.runner import (
+    RunFailed,
+    failure_of,
+    limits_from_settings,
+    run_pipeline,
+)
 from src.services.usage import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -582,11 +587,7 @@ class JobService:
             doc,
             PipelineSpec.model_validate(job.pipeline),
             llm,
-            limits=RunLimits(
-                max_content_chars=settings.max_content_chars,
-                max_tokens=settings.job_max_tokens,
-                llm_concurrency=settings.llm_concurrency,
-            ),
+            limits=limits_from_settings(),
             emit=await self._emitter(job.id),
             registry=self.registry,
             on_estimate=keep_estimate,
