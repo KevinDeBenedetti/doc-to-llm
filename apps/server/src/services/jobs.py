@@ -22,9 +22,8 @@ from uuid import uuid4
 from src.core.config import settings
 from src.core.plugins import PLUGINS, Registry
 from src.core.telemetry import job_span, record_job
-from src.domain.pipeline import PipelineSpec, run_steps
-from src.domain.ports import ChatModel, Emit, Event, ExtractionError, RunContext
-from src.extractors.detect import UnsupportedType
+from src.domain.pipeline import PipelineSpec
+from src.domain.ports import ChatModel, Emit, Event
 from src.services.extraction import extract_file, extractor_of
 from src.services.files import FileStore
 from src.services.job_store import (
@@ -34,8 +33,7 @@ from src.services.job_store import (
     JobStore,
     utc_now,
 )
-from src.services.openai import ProviderError, ProviderUnavailable
-from src.services.structured import InvalidReply
+from src.services.runner import RunFailed, RunLimits, failure_of, run_pipeline
 from src.services.usage import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -63,35 +61,6 @@ class JobNotFinished(Exception):
 
 class OutputNotFound(LookupError):
     """The job wrote no export in that format."""
-
-
-class JobFailed(Exception):
-    """A job cannot finish: a stable `code` and an English `detail`."""
-
-    def __init__(self, code: str, detail: str) -> None:
-        super().__init__(detail)
-        self.code = code
-        self.detail = detail
-
-
-def failure_of(error: Exception) -> JobFailed:
-    """The code and message a caller sees for a job's error, never a provider's text."""
-    match error:
-        case JobFailed():
-            return error
-        case ProviderUnavailable():
-            return JobFailed("provider_unavailable", "LLM provider unavailable")
-        case ProviderError():
-            return JobFailed("provider_error", "LLM provider error")
-        case InvalidReply():
-            return JobFailed(
-                "invalid_llm_reply",
-                "The LLM replied twice without the expected JSON",
-            )
-        case ExtractionError() | UnsupportedType():
-            return JobFailed("extraction_failed", str(error))
-        case _:
-            return JobFailed("job_failed", "The job failed")
 
 
 # What a job's stored event keeps of what its step emitted: no content, no
@@ -162,12 +131,6 @@ def _output_filename(source: str, export_format: str, media_type: str) -> str:
     """`guide.md` exported as Markdown stays `guide.md`; `.<format>` when unknown."""
     extension = mimetypes.guess_extension(media_type.split(";")[0].strip())
     return f"{Path(source).stem}{extension or f'.{export_format}'}"
-
-
-async def _collect(output: bytes | AsyncIterator[bytes]) -> bytes:
-    if isinstance(output, bytes):
-        return output
-    return b"".join([chunk async for chunk in output])
 
 
 def _log_crash(task: "asyncio.Task[None]") -> None:
@@ -606,47 +569,39 @@ class JobService:
     async def _run_pipeline(self, job: JobRecord, llm: ChatModel) -> dict[str, Any]:
         upload = await self.store.document(job.document_id)
         if upload is None:
-            raise JobFailed("job_failed", "The job's document is gone")
+            raise RunFailed("job_failed", "The job's document is gone")
         data = await self.files.get(_document_key(upload.id))
         doc = await extract_file(data, upload.filename, registry=self.registry)
-        if len(doc.to_markdown()) > settings.max_content_chars:
-            raise JobFailed(
-                "document_too_large",
-                f"The document has more than {settings.max_content_chars} characters",
+
+        async def keep_estimate(tokens: int) -> None:
+            await self.store.update_attempt(
+                job.id, job.attempts, estimated_tokens=tokens
             )
-        spec = PipelineSpec.model_validate(job.pipeline)
-        estimate = self.registry.estimate_tokens(spec, doc)
-        await self.store.update_attempt(job.id, job.attempts, estimated_tokens=estimate)
-        if estimate > settings.job_max_tokens:
-            raise JobFailed(
-                "token_budget_exceeded",
-                f"The job needs about {estimate} tokens, "
-                f"more than JOB_MAX_TOKENS ({settings.job_max_tokens})",
-            )
-        artifact = await run_steps(
-            self.registry.resolve(spec),
+
+        result = await run_pipeline(
             doc,
-            RunContext(
-                llm=llm,
-                emit=await self._emitter(job.id),
+            PipelineSpec.model_validate(job.pipeline),
+            llm,
+            limits=RunLimits(
+                max_content_chars=settings.max_content_chars,
+                max_tokens=settings.job_max_tokens,
                 llm_concurrency=settings.llm_concurrency,
             ),
+            emit=await self._emitter(job.id),
+            registry=self.registry,
+            on_estimate=keep_estimate,
         )
+        artifact = result.artifact
         outputs = []
-        for export_format in spec.exports:
-            exporter = self.registry.exporter(export_format)
-            try:
-                body = await _collect(exporter.export(artifact))
-            except Exception as error:
-                raise JobFailed(
-                    "export_failed", f"The {export_format} export failed"
-                ) from error
-            await self.files.put(_output_key(job.id, job.attempts, export_format), body)
+        for export in result.exports:
+            await self.files.put(
+                _output_key(job.id, job.attempts, export.format), export.body
+            )
             outputs.append(
                 {
-                    "format": export_format,
-                    "media_type": exporter.media_type,
-                    "size": len(body),
+                    "format": export.format,
+                    "media_type": export.media_type,
+                    "size": len(export.body),
                 }
             )
         logger.info("Job %s succeeded with %d warnings", job.id, len(artifact.warnings))

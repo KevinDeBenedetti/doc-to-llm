@@ -10,7 +10,7 @@ from src.core.plugins import PLUGINS
 from src.domain.document import Block, Document, SourceInfo
 from src.domain.pipeline import run_steps
 from src.domain.ports import RunContext
-from src.services.jobs import failure_of
+from src.services.runner import failure_of
 from src.services.structured import InvalidReply
 from tests.conftest import FakeAIService
 
