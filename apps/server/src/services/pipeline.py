@@ -1,8 +1,8 @@
-"""Run a pipeline on a Markdown text, the way the routes do (ADR 1).
+"""The `/format` pipeline: a Markdown text run through the pipeline runner.
 
-The text goes through the `markdown` extractor, then the steps of the spec
-from the plugin registry. The format pipeline of the `/format` routes is one
-such spec, wrapped in the progress events and result they have always had.
+The text goes through the `markdown` extractor, then the runner runs the
+cleaning and enhancement steps, wrapped in the progress events and result
+the `/format` routes have always had.
 """
 
 import asyncio
@@ -14,17 +14,14 @@ from dataclasses import asdict, dataclass, field
 from src.core.config import settings
 from src.core.plugins import PLUGINS
 from src.domain.document import Document
-from src.domain.pipeline import PipelineSpec, run_steps
+from src.domain.pipeline import PipelineSpec
 from src.domain.ports import (
-    Artifact,
     ChatModel,
-    Emit,
     Event,
     ExtractOptions,
-    RunContext,
-    ignore_event,
 )
 from src.extractors.markdown import MIME_TYPE
+from src.services.runner import RunResult, limits_from_settings, run_pipeline
 from src.services.usage import TokenUsage
 from src.services.vitepress import (
     DEFAULT_LANGUAGE,
@@ -52,37 +49,6 @@ async def markdown_document(content: str, filename: str | None = None) -> Docume
     return await PLUGINS.extractor_for(MIME_TYPE).extract(
         io.BytesIO(content.encode("utf-8")), ExtractOptions(filename=filename)
     )
-
-
-async def run_markdown_pipeline(
-    spec: PipelineSpec,
-    content: str,
-    llm: ChatModel,
-    emit: Emit = ignore_event,
-    filename: str | None = None,
-) -> Artifact:
-    """Extract `content` as Markdown and run the spec's steps on it.
-
-    The spec is resolved first, so an unknown plugin or invalid params fail
-    before any LLM call.
-    """
-    steps = PLUGINS.resolve(spec)
-    doc = await PLUGINS.extractor_for(MIME_TYPE).extract(
-        io.BytesIO(content.encode("utf-8")), ExtractOptions(filename=filename)
-    )
-    return await run_steps(
-        steps,
-        doc,
-        RunContext(llm=llm, emit=emit, llm_concurrency=settings.llm_concurrency),
-    )
-
-
-def export_text(artifact: Artifact, export_format: str) -> str:
-    """The artifact written by a text exporter."""
-    output = PLUGINS.exporter(export_format).export(artifact)
-    if not isinstance(output, bytes):
-        raise TypeError(f"The {export_format} exporter streams; read it as a stream")
-    return output.decode("utf-8")
 
 
 def format_spec(clean: bool, enhance: bool, language: str) -> PipelineSpec:
@@ -118,10 +84,14 @@ async def iter_format_document(
 
     events: asyncio.Queue[Event | None] = asyncio.Queue()
 
-    async def run_steps_reporting_events() -> Artifact:
+    async def run_steps_reporting_events() -> RunResult:
         try:
-            return await run_markdown_pipeline(
-                format_spec(clean, enhance, language), content, service, events.put
+            return await run_pipeline(
+                await markdown_document(content),
+                format_spec(clean, enhance, language),
+                service,
+                limits=limits_from_settings(),
+                emit=events.put,
             )
         finally:
             events.put_nowait(None)
@@ -130,7 +100,7 @@ async def iter_format_document(
     try:
         while (event := await events.get()) is not None:
             yield event
-        artifact = await task
+        run = await task
     finally:
         if not task.done():
             task.cancel()
@@ -139,7 +109,9 @@ async def iter_format_document(
 
     yield progress_event("finalizing", 90, "Finalisation du document...")
 
-    content = export_text(artifact, "vitepress")
+    artifact = run.artifact
+    [export] = run.exports
+    content = export.body.decode("utf-8")
     sections = extract_sections(content)
     word_count = len(content.split())
     result = FormatResult(

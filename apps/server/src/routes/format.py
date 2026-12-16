@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from src.core.errors import ApiError
 from src.routes.deps import LLMService
+from src.routes.errors import api_error_of
 from src.routes.limits import refuse_over_chunk_cap
 from src.routes.uploads import TextUpload, read_markdown_upload
 from src.schemas.format import DocumentRequest, DocumentResponse
@@ -34,9 +35,9 @@ async def run_pipeline(
     refuse_over_chunk_cap(count_llm_chunks(content, clean, enhance, language))
     try:
         return await format_document(service, content, clean, enhance, language)
-    except Exception as e:
+    except Exception as error:
         logger.exception("Formatting failed")
-        raise ApiError(500, "formatting_failed", "Formatting failed") from e
+        raise _answer(error) from error
 
 
 def stream_pipeline(
@@ -51,25 +52,23 @@ def stream_pipeline(
                 service, content, clean, enhance, language
             ):
                 yield json.dumps(event) + "\n"
-        except Exception:
+        except Exception as error:
             # The response has started: report the failure as the last event.
             logger.exception("Streaming formatting failed")
-            yield (
-                json.dumps(
-                    {
-                        "status": "error",
-                        "code": "formatting_failed",
-                        "message": "Formatting failed",
-                    }
-                )
-                + "\n"
-            )
+            answer = _answer(error)
+            event = {"status": "error", "code": answer.code, "message": answer.detail}
+            yield json.dumps(event) + "\n"
 
     return StreamingResponse(
         generate(),
         media_type="application/x-ndjson",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )
+
+
+def _answer(error: Exception) -> ApiError:
+    """The run's failure code, or `formatting_failed` when no rule names it."""
+    return api_error_of(error, code="formatting_failed", detail="Formatting failed")
 
 
 def markdown_response(result: FormatResult, filename: str) -> Response:

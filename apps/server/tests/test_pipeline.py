@@ -1,7 +1,8 @@
 import asyncio
 
 from src.domain.pipeline import PipelineSpec
-from src.services.pipeline import run_markdown_pipeline
+from src.services.pipeline import markdown_document
+from src.services.runner import limits_from_settings, run_pipeline
 from src.services.vitepress import clean_document
 from tests.conftest import FakeAIService
 
@@ -26,7 +27,12 @@ def test_translate_then_vitepress_format_run_in_one_pipeline():
     async def emit(event):
         events.append(event)
 
-    artifact = asyncio.run(run_markdown_pipeline(spec, DOC, FakeAIService(), emit=emit))
+    async def run():
+        doc = await markdown_document(DOC)
+        limits = limits_from_settings()
+        return await run_pipeline(doc, spec, FakeAIService(), limits=limits, emit=emit)
+
+    artifact = asyncio.run(run()).artifact
 
     # The fake translates by upper-casing; formatting then runs on that.
     assert artifact.document.to_markdown() == clean_document(DOC.upper(), "en")
