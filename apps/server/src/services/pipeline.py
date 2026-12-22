@@ -21,7 +21,12 @@ from src.domain.ports import (
     ExtractOptions,
 )
 from src.extractors.markdown import MIME_TYPE
-from src.services.runner import RunResult, limits_from_settings, run_pipeline
+from src.services.runner import (
+    RunResult,
+    check_limits,
+    limits_from_settings,
+    run_pipeline,
+)
 from src.services.usage import TokenUsage
 from src.services.vitepress import (
     DEFAULT_LANGUAGE,
@@ -61,6 +66,17 @@ def format_spec(clean: bool, enhance: bool, language: str) -> PipelineSpec:
     if enhance:
         steps.append({"processor": "enhance", "params": {"language": language}})
     return PipelineSpec.model_validate({"steps": steps, "exports": ["vitepress"]})
+
+
+async def check_format_limits(
+    content: str, clean: bool, enhance: bool, language: str
+) -> None:
+    """RunFailed if the run would be refused: for a stream, before it answers."""
+    check_limits(
+        await markdown_document(content),
+        format_spec(clean, enhance, language),
+        limits=limits_from_settings(),
+    )
 
 
 async def iter_format_document(

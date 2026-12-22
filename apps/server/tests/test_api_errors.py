@@ -87,9 +87,11 @@ def test_upload_over_the_size_limit_has_its_code(client, monkeypatch):
     assert response.json()["code"] == "file_too_large"
 
 
-def test_rate_limit_and_chunk_cap_have_their_codes(client, monkeypatch):
-    monkeypatch.setattr(settings, "max_chunks_per_request", 0)
-    assert client.post("/format/doc", files=md()).json()["code"] == "too_many_chunks"
+def test_rate_limit_and_token_budget_have_their_codes(client, monkeypatch):
+    monkeypatch.setattr(settings, "max_run_tokens", 1)
+    assert (
+        client.post("/format/doc", files=md()).json()["code"] == "token_budget_exceeded"
+    )
 
     monkeypatch.setattr(settings, "rate_limit_per_minute", 1)
     assert client.post("/format/doc", files=md()).json()["code"] == "rate_limited"

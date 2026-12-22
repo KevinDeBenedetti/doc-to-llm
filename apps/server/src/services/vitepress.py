@@ -177,17 +177,6 @@ def clean_document(content: str, language: str = DEFAULT_LANGUAGE) -> str:
     return add_vitepress_utilities(format_vitepress_markdown(content, language))
 
 
-def count_llm_chunks(
-    content: str, clean: bool, enhance: bool, language: str = DEFAULT_LANGUAGE
-) -> int:
-    """Count the pieces the pipeline would send to the AI, calling nothing."""
-    if not enhance:
-        return 0
-    return len(
-        split_into_chunks(clean_document(content, language) if clean else content)
-    )
-
-
 async def enhance_chunk(
     service: ChatModel,
     chunk: str,
