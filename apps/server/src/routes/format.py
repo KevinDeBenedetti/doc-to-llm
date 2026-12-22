@@ -11,13 +11,17 @@ from fastapi.responses import StreamingResponse
 from src.core.errors import ApiError
 from src.routes.deps import LLMService
 from src.routes.errors import api_error_of
-from src.routes.limits import refuse_over_chunk_cap
 from src.routes.uploads import TextUpload, read_markdown_upload
 from src.schemas.format import DocumentRequest, DocumentResponse
 from src.schemas.translate import LANGUAGE_CODE_PATTERN
 from src.services.openai import OpenAIService
-from src.services.pipeline import FormatResult, format_document, iter_format_document
-from src.services.vitepress import count_llm_chunks
+from src.services.pipeline import (
+    FormatResult,
+    check_format_limits,
+    format_document,
+    iter_format_document,
+)
+from src.services.runner import RunFailed
 
 router = APIRouter()
 
@@ -32,7 +36,6 @@ logger = logging.getLogger(__name__)
 async def run_pipeline(
     service: OpenAIService, content: str, clean: bool, enhance: bool, language: str
 ) -> FormatResult:
-    refuse_over_chunk_cap(count_llm_chunks(content, clean, enhance, language))
     try:
         return await format_document(service, content, clean, enhance, language)
     except Exception as error:
@@ -40,11 +43,14 @@ async def run_pipeline(
         raise _answer(error) from error
 
 
-def stream_pipeline(
+async def stream_pipeline(
     service: OpenAIService, content: str, clean: bool, enhance: bool, language: str
 ) -> StreamingResponse:
     # Checked here, before the response starts: a 413 is still possible.
-    refuse_over_chunk_cap(count_llm_chunks(content, clean, enhance, language))
+    try:
+        await check_format_limits(content, clean, enhance, language)
+    except RunFailed as error:
+        raise _answer(error) from None
 
     async def generate() -> AsyncGenerator[str]:
         try:
@@ -124,7 +130,7 @@ async def format_doc_stream(
     clean: bool = True,
     language: Language = "fr",
 ) -> StreamingResponse:
-    return stream_pipeline(service, upload.content, clean, enhance, language)
+    return await stream_pipeline(service, upload.content, clean, enhance, language)
 
 
 @router.post(
@@ -135,7 +141,7 @@ async def format_doc_stream(
 async def format_doc_text_stream(
     request: DocumentRequest, service: LLMService
 ) -> StreamingResponse:
-    return stream_pipeline(
+    return await stream_pipeline(
         service, request.content, request.clean, request.enhance, request.language
     )
 

@@ -71,7 +71,7 @@ def test_a_job_within_the_budget_runs_and_reports_its_estimate(jobs_client, ai):
 def test_a_job_over_the_budget_fails_before_any_llm_call(jobs_client, ai, monkeypatch):
     from src.core.config import settings
 
-    monkeypatch.setattr(settings, "job_max_tokens", 100)
+    monkeypatch.setattr(settings, "max_run_tokens", 100)
     document_id = upload(jobs_client).json()["document_id"]
 
     job_id = start_job(jobs_client, document_id, steps=[ENHANCE_STEP]).json()["job_id"]

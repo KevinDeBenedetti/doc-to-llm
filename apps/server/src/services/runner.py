@@ -70,10 +70,10 @@ class RunLimits:
 
 
 def limits_from_settings() -> RunLimits:
-    """The limits LLM_CONCURRENCY, MAX_CONTENT_CHARS and JOB_MAX_TOKENS set."""
+    """The limits LLM_CONCURRENCY, MAX_CONTENT_CHARS and MAX_RUN_TOKENS set."""
     return RunLimits(
         max_content_chars=settings.max_content_chars,
-        max_tokens=settings.job_max_tokens,
+        max_tokens=settings.max_run_tokens,
         llm_concurrency=settings.llm_concurrency,
     )
 
@@ -113,19 +113,9 @@ async def run_pipeline(
     Raises RunFailed for those checks and for a failed export; any other
     error is the caller's to map, with `failure_of`.
     """
-    if len(doc.to_markdown()) > limits.max_content_chars:
-        raise RunFailed(
-            "document_too_large",
-            f"The document has more than {limits.max_content_chars} characters",
-        )
-    estimate = registry.estimate_tokens(spec, doc)
+    estimate = _estimate(doc, spec, limits, registry)
     await on_estimate(estimate)
-    if estimate > limits.max_tokens:
-        raise RunFailed(
-            "token_budget_exceeded",
-            f"The job needs about {estimate} tokens, "
-            f"more than JOB_MAX_TOKENS ({limits.max_tokens})",
-        )
+    _refuse_over_budget(estimate, limits)
     artifact = await run_steps(
         registry.resolve(spec),
         doc,
@@ -142,6 +132,43 @@ async def run_pipeline(
             ) from error
         exports.append(Export(export_format, exporter.media_type, body))
     return RunResult(artifact, exports, estimate)
+
+
+def check_limits(
+    doc: Document,
+    spec: PipelineSpec,
+    *,
+    limits: RunLimits,
+    registry: Registry = PLUGINS,
+) -> int:
+    """The run's token estimate; RunFailed if the run would be refused.
+
+    For a caller that must refuse before it starts answering (a stream):
+    `run_pipeline` makes the same checks.
+    """
+    estimate = _estimate(doc, spec, limits, registry)
+    _refuse_over_budget(estimate, limits)
+    return estimate
+
+
+def _estimate(
+    doc: Document, spec: PipelineSpec, limits: RunLimits, registry: Registry
+) -> int:
+    if len(doc.to_markdown()) > limits.max_content_chars:
+        raise RunFailed(
+            "document_too_large",
+            f"The document has more than {limits.max_content_chars} characters",
+        )
+    return registry.estimate_tokens(spec, doc)
+
+
+def _refuse_over_budget(estimate: int, limits: RunLimits) -> None:
+    if estimate > limits.max_tokens:
+        raise RunFailed(
+            "token_budget_exceeded",
+            f"The run needs about {estimate} tokens, "
+            f"more than MAX_RUN_TOKENS ({limits.max_tokens})",
+        )
 
 
 async def _collect(output: bytes | AsyncIterator[bytes]) -> bytes:

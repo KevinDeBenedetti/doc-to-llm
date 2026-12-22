@@ -9,10 +9,8 @@ from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.plugins import PLUGINS
 from src.domain.pipeline import PipelineSpec
-from src.markdown.chunking import split_into_chunks
 from src.routes.deps import LLMService
 from src.routes.errors import api_error_of
-from src.routes.limits import refuse_over_chunk_cap
 from src.routes.uploads import TextUpload, read_text_upload
 from src.schemas.translate import (
     LANGUAGE_CODE_PATTERN,
@@ -57,7 +55,6 @@ async def translate_file(
             "model_name is required when neither OPENAI_MODEL nor OPENAI_LLM_MODEL"
             " is set",
         )
-    refuse_over_chunk_cap(len(split_into_chunks(translation_req.content)))
 
     spec = PipelineSpec.model_validate(
         {

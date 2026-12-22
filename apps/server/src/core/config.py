@@ -65,8 +65,6 @@ class Settings(BaseSettings):
     # Largest upload read, in bytes, and largest document accepted, in characters.
     max_upload_bytes: int = 10 * 1024 * 1024
     max_content_chars: int = 200_000
-    # Most pieces one request may send to the LLM: cost grows with each one.
-    max_chunks_per_request: int = 50
     # Requests per minute and per API key on the LLM routes; 0 turns it off.
     rate_limit_per_minute: int = 10
     # Documents of the last files extracted, kept in memory by file hash so the
@@ -96,9 +94,13 @@ class Settings(BaseSettings):
     job_max_attempts: Annotated[int, Field(ge=1, le=10)] = 2
     # Documents, finished jobs and their outputs are deleted past it (#132).
     retention_days: Annotated[int, Field(ge=1)] = 7
-    # Tokens one attempt of a job's LLM steps may spend, estimated before the
-    # first call, retries excluded (#131).
-    job_max_tokens: Annotated[int, Field(ge=1)] = 500_000
+    # Tokens one run of a pipeline's LLM steps may spend, a request's or a job
+    # attempt's, estimated before the first call, retries excluded (#131).
+    # JOB_MAX_TOKENS, its name when it bounded jobs only, is read too.
+    max_run_tokens: Annotated[
+        int,
+        Field(ge=1, validation_alias=AliasChoices("max_run_tokens", "job_max_tokens")),
+    ] = 500_000
     # Per model, as JSON: {"<model>": {"prompt": 2.5, "completion": 10}}, the
     # price of a million tokens. A priced model's calls count a cost metric;
     # without a price, none is reported (#142).

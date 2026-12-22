@@ -44,7 +44,6 @@ Fill in `.env`:
 | `MAX_UPLOAD_BYTES` | no      | Largest upload, in bytes (default 10 MiB); larger ones get `413` |
 | `MAX_CONTENT_CHARS` | no     | Largest document, in characters (default 200,000); a longer upload to `/format` or `/translate-file` gets `413`, a longer JSON `content` gets `422`, and a job on a longer document fails with `document_too_large` |
 | `ALLOWED_MODELS`  | no       | Comma-separated models a translation may pick in `model_name`, besides the configured model (`OPENAI_MODEL` or `OPENAI_LLM_MODEL`); any other gets `400`, or `422` in a job's `translate` params |
-| `MAX_CHUNKS_PER_REQUEST` | no | Most pieces of 3,000 characters one request sends to the LLM (default 50); more gets `413` before any LLM call |
 | `RATE_LIMIT_PER_MINUTE` | no  | Requests per minute and per API key on `/format`, `/translate-file`, `POST /documents` and `POST /jobs` (default 10, `0` turns it off); more gets `429` with `Retry-After`. Counted per server process: limit at the reverse proxy too |
 | `EXTRACTION_CACHE_SIZE` | no  | Documents of the last files extracted, kept in memory by the hash of their bytes so the same file is read once (default 32, `0` turns it off) |
 | `EXTRACTION_TIMEOUT_SECONDS` | no | Each file is read in a child process, killed after this many seconds (default 30); the job fails with `extraction_failed` |
@@ -56,7 +55,7 @@ Fill in `.env`:
 | `DATA_DIR`        | no       | Directory of the uploaded documents, the job outputs and the job database (SQLite); default `doc-to-llm` in the temp directory; `/var/lib/doc-to-llm` in the `prod` image, where a volume keeps it |
 | `JOB_CONCURRENCY` | no       | Jobs one server process runs at once (default 2); the others stay `queued` until a slot frees |
 | `JOB_MAX_ATTEMPTS` | no       | Runs a job gets (default 2, at most 10): a job a stopped server left runs again at the next start, and fails with `worker_stopped` past them; an unavailable LLM provider is retried after 5 s, then 10 s, … within them. Any other failure is final |
-| `JOB_MAX_TOKENS` | no       | Tokens one attempt of a job's LLM steps may spend (default 500000), estimated after extraction from each chunk's prompt and reply budget, retries excluded: a job over it fails with `token_budget_exceeded` before any LLM call. The default lets two LLM steps run on a document at `MAX_CONTENT_CHARS` |
+| `MAX_RUN_TOKENS` | no       | Tokens one request or one job attempt may spend on its LLM steps (default 500000), estimated from each chunk's prompt and reply budget, retries excluded: a request over it gets `413` `token_budget_exceeded` and a job fails with that code, before any LLM call. The default lets two LLM steps run on a document at `MAX_CONTENT_CHARS`. `JOB_MAX_TOKENS`, its former name, is still read |
 | `RETENTION_DAYS` | no       | Days uploaded documents, finished jobs and their outputs are kept (default 7): a purge at startup, then every hour, deletes them, rows and files. An unfinished job and its document stay |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | OTLP/HTTP collector that receives traces: requests, jobs, pipeline steps and LLM calls (model, prompt id, tokens), never a document's text or an API key; and metrics: request durations, error responses by `code`, job durations by outcome and processors, step durations by processor, LLM tokens by model, prompt id and caller (its key digest). Unset, nothing is traced or measured. Read from the environment only, with the other standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, default `doc-to-llm`) |
 | `LLM_PRICES` | no | Per model, as JSON, the price of a million prompt and of a million completion tokens: `{"<model>": {"prompt": 2.5, "completion": 10}}`. A priced model's calls add to the `doc_to_llm.llm.cost` metric, in the prices' currency; without it no cost is reported |
@@ -116,7 +115,7 @@ A job's pipeline names processors and exports as `GET /capabilities` lists them,
 
 Logs are JSON lines on stdout (`ts`, `level`, `logger`, `msg`, `request_id`, plus `route`, `status` and `duration_ms` on the one access line per request, and token counts on LLM usage lines); they hold sizes and counts, never document content or keys. Each response returns its `X-Request-ID`, taken from the request when it is a plain id of up to 64 characters, generated otherwise.
 
-Every error answers `{"code": "...", "detail": "..."}`: match on `code` (for example `invalid_api_key`, `not_markdown`, `model_not_allowed`, `too_many_chunks`, `rate_limited`, `provider_unavailable`), since `detail` is a message in English that may change.
+Every error answers `{"code": "...", "detail": "..."}`: match on `code` (for example `invalid_api_key`, `not_markdown`, `model_not_allowed`, `token_budget_exceeded`, `rate_limited`, `provider_unavailable`), since `detail` is a message in English that may change.
 
 JSON responses name the prompt that produced them in `prompt` (`enhance/v2`, `translate/v1`; `null` without enhancement). Prompts are Jinja templates in `apps/server/src/prompts/<name>/<version>/`: a change of wording is a new version.
 
@@ -137,7 +136,7 @@ The prompt evaluation calls a real LLM, so it runs on the maintainer's machine a
 ## Security and limits
 
 - **Authentication**: every route that reaches the LLM requires one of `API_KEYS` in `X-API-Key`; `ENV=prod` refuses to start without one.
-- **Limits**: uploads above `MAX_UPLOAD_BYTES` and documents above `MAX_CONTENT_CHARS` get `413`; so does a document needing more than `MAX_CHUNKS_PER_REQUEST` LLM calls, before any call. A job's document above `MAX_CONTENT_CHARS` fails it with `document_too_large`; `MAX_CHUNKS_PER_REQUEST` does not bound a job. Each key gets `RATE_LIMIT_PER_MINUTE` requests a minute on the LLM routes and on new uploads and jobs, then `429`.
+- **Limits**: uploads above `MAX_UPLOAD_BYTES` and documents above `MAX_CONTENT_CHARS` get `413`; so does a request whose LLM steps would spend more than `MAX_RUN_TOKENS`, before any call. A job's document above `MAX_CONTENT_CHARS` fails it with `document_too_large`, and a job over `MAX_RUN_TOKENS` with `token_budget_exceeded`. Each key gets `RATE_LIMIT_PER_MINUTE` requests a minute on the LLM routes and on new uploads and jobs, then `429`.
 - **Data sent out**: the text of the documents you enhance or translate goes to the endpoint of `OPENAI_BASE_URL`, whose retention policy applies.
 - **Data kept**: uploaded documents (`POST /documents`), job outputs and the job database stay under `DATA_DIR` for `RETENTION_DAYS` (7 by default), then the hourly purge deletes them. The other routes keep nothing: documents and results stay in memory for the request. Logs hold sizes, counts and request ids, never content or keys.
 

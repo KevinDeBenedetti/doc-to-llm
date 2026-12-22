@@ -55,53 +55,60 @@ TWO_CHUNKS = "\n\n".join(["Paragraphe " + "x" * 2000] * 2)
 
 
 @pytest.fixture
-def one_chunk_cap(monkeypatch):
-    monkeypatch.setattr(settings, "max_chunks_per_request", 1)
+def small_budget(monkeypatch):
+    # Enhancing or translating TWO_CHUNKS needs a few thousand tokens.
+    monkeypatch.setattr(settings, "max_run_tokens", 100)
 
 
-def test_translation_over_the_chunk_cap_gets_413_without_llm_call(
-    client, llm, one_chunk_cap
+def test_translation_over_the_token_budget_gets_413_without_llm_call(
+    client, llm, small_budget
 ):
     response = translate(client, TWO_CHUNKS)
 
     assert response.status_code == 413
-    assert response.json()["detail"] == (
-        "Document needs 2 chunks, more than MAX_CHUNKS_PER_REQUEST (1)"
-    )
+    assert response.json()["code"] == "token_budget_exceeded"
+    assert response.json()["detail"].endswith("more than MAX_RUN_TOKENS (100)")
     assert llm.models == []
 
 
 @pytest.mark.parametrize("path", ["/format/doc", "/format/doc/stream"])
-def test_format_over_the_chunk_cap_gets_413_without_llm_call(
-    client, ai, one_chunk_cap, path
+def test_format_over_the_token_budget_gets_413_without_llm_call(
+    client, ai, small_budget, path
 ):
     response = client.post(path, files=upload(TWO_CHUNKS))
 
     assert response.status_code == 413
+    assert response.json()["code"] == "token_budget_exceeded"
     assert ai.health_checks == 0
     assert ai.prompts == []
 
 
-def test_format_text_over_the_chunk_cap_gets_413(client, ai, one_chunk_cap):
+def test_format_text_over_the_token_budget_gets_413(client, ai, small_budget):
     response = client.post("/format/doc/text", json={"content": TWO_CHUNKS})
 
     assert response.status_code == 413
     assert ai.prompts == []
 
 
-def test_format_without_enhancement_ignores_the_chunk_cap(client, ai, one_chunk_cap):
+def test_format_without_enhancement_spends_nothing_of_the_budget(
+    client, ai, small_budget
+):
     response = client.post("/format/doc?enhance=false", files=upload(TWO_CHUNKS))
 
     assert response.status_code == 200
 
 
-def test_document_at_the_chunk_cap_is_accepted(client, ai, monkeypatch):
-    monkeypatch.setattr(settings, "max_chunks_per_request", 2)
-
+def test_document_within_the_token_budget_is_accepted(client, ai):
     response = client.post("/format/doc", files=upload(TWO_CHUNKS))
 
     assert response.status_code == 200
     assert len(ai.prompts) == 2
+
+
+def test_job_max_tokens_still_sets_the_run_budget(monkeypatch):
+    monkeypatch.setenv("JOB_MAX_TOKENS", "1234")
+
+    assert Settings().max_run_tokens == 1234
 
 
 def format_text(client, **headers):
