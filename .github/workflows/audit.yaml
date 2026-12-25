@@ -36,4 +36,8 @@ jobs:
           PIP_AUDIT_VERSION: "2.10.1"
         run: |
           uv export --locked --no-hashes --no-dev > "$RUNNER_TEMP/requirements.txt"
-          uvx "pip-audit==$PIP_AUDIT_VERSION" -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict
+          # CVE-2026-137940: pillow crashes on an ImageMath division or modulo by
+          # -1. No release fixes it yet, and neither this service nor its
+          # dependencies call ImageMath. Drop the flag once pillow > 13.0.0 is locked.
+          uvx "pip-audit==$PIP_AUDIT_VERSION" -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict \
+            --ignore-vuln CVE-2026-137940
