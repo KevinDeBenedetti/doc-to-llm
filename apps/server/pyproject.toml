@@ -121,3 +121,20 @@ forbidden_modules = [
     "openai",
     "opentelemetry",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The extraction child loads neither the plugins nor an LLM SDK"
+type = "forbidden"
+source_modules = ["src.services.isolation"]
+forbidden_modules = [
+    "src.core",
+    "src.exporters",
+    "src.processors",
+    "src.routes",
+    "src.schemas",
+    "fastapi",
+    "starlette",
+    "httpx",
+    "openai",
+    "opentelemetry",
+]

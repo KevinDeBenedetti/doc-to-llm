@@ -16,7 +16,7 @@ import pytest
 
 from src.domain.document import Block, Document, SourceInfo
 from src.domain.ports import ExtractionError
-from src.services.extraction import Limits, run_isolated
+from src.services.isolation import Limits, run_isolated
 
 # Short enough for the hanging extractor, long enough to start a child.
 LIMITS = Limits(timeout_seconds=5.0, memory_bytes=512 * 1024 * 1024)
@@ -81,6 +81,14 @@ class Connects(Paragraph):
         return await super().extract(io.BytesIO(b"socket opened"), options)
 
 
+class ListsModules(Paragraph):
+    """Reads the file as the names of the modules its process has loaded."""
+
+    async def extract(self, data, options):
+        names = "\n".join(sys.modules)
+        return await super().extract(io.BytesIO(names.encode()), options)
+
+
 def run(extractor, data=b"Hello", limits=LIMITS):
     return asyncio.run(run_isolated(extractor, data, "doc.md", limits))
 
@@ -90,6 +98,13 @@ def test_an_extractor_reads_the_file_in_a_child_process():
 
     assert [block.text for block in doc.blocks] == ["Bonjour"]
     assert doc.source.filename == "doc.md"
+
+
+def test_the_child_loads_neither_the_plugins_nor_the_llm_sdk():
+    loaded = set(run(ListsModules()).blocks[0].text.split("\n"))
+
+    assert "src.services.isolation" in loaded
+    assert not loaded & {"src.core.plugins", "openai", "fastapi", "opentelemetry"}
 
 
 def test_an_extraction_error_keeps_its_message():
@@ -150,7 +165,7 @@ def test_an_extractor_that_hangs_is_killed_at_the_timeout():
     ids=["pickle", "invalid-document", "error-message"],
 )
 def test_a_report_that_is_not_valid_json_of_its_shape_is_no_report(raw):
-    from src.services.extraction import _wait
+    from src.services.isolation import _wait
 
     receiver, sender = multiprocessing.Pipe(duplex=False)
     sender.send_bytes(raw)
