@@ -11,6 +11,7 @@ from src.services.vitepress import (
     add_vitepress_utilities,
     format_vitepress_markdown,
 )
+from tests.test_detect import PDF_BYTES, PLAIN_ZIP
 
 TRANSLATE = {"source_language": "fr", "target_language": "en"}
 
@@ -39,6 +40,52 @@ CASES = [
         ),
         400,
         "not_utf8",
+    ),
+    (
+        "translate: not utf-8",
+        lambda c: c.post(
+            "/translate-file",
+            files={"file": ("doc.md", b"\xff\xfe", "text/markdown")},
+            data=TRANSLATE,
+        ),
+        400,
+        "not_utf8",
+    ),
+    (
+        "translate: HTML",
+        lambda c: c.post(
+            "/translate-file", files=md("<html></html>", "page.html"), data=TRANSLATE
+        ),
+        415,
+        "unsupported_type",
+    ),
+    (
+        "translate: PDF",
+        lambda c: c.post(
+            "/translate-file",
+            files={"file": ("report.pdf", PDF_BYTES, "application/pdf")},
+            data=TRANSLATE,
+        ),
+        415,
+        "unsupported_type",
+    ),
+    (
+        "translate: archive",
+        lambda c: c.post(
+            "/translate-file",
+            files={"file": ("a.zip", PLAIN_ZIP, "application/zip")},
+            data=TRANSLATE,
+        ),
+        415,
+        "unsupported_type",
+    ),
+    (
+        "translate: text named as a PDF",
+        lambda c: c.post(
+            "/translate-file", files=md("# Title", "report.pdf"), data=TRANSLATE
+        ),
+        415,
+        "type_mismatch",
     ),
     (
         "model refused",

@@ -5,32 +5,17 @@ from fastapi import File, UploadFile, status
 
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.schemas.content import normalize_newlines
+from src.domain.document import Document
+from src.extractors.detect import MARKDOWN, TypeMismatch, UnsupportedType, claimed_type
+from src.services.extraction import extract_markdown, extractor_of
 
 READ_BLOCK_BYTES = 64 * 1024
-
-
-@dataclass
-class TextUpload:
-    filename: str
-    content: str
 
 
 @dataclass
 class BinaryUpload:
     filename: str
     data: bytes
-
-
-async def _read_utf8(file: UploadFile) -> TextUpload:
-    upload = await read_binary_upload(file)
-    try:
-        content = upload.data.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ApiError(400, "not_utf8", "The file must be UTF-8 encoded") from None
-    if len(content) > settings.max_content_chars:
-        raise _too_large()
-    return TextUpload(filename=upload.filename, content=normalize_newlines(content))
 
 
 async def _read_capped(file: UploadFile, limit: int) -> bytes:
@@ -60,13 +45,40 @@ async def read_binary_upload(file: Annotated[UploadFile, File()]) -> BinaryUploa
     return BinaryUpload(filename=file.filename, data=data)
 
 
-async def read_text_upload(file: Annotated[UploadFile, File()]) -> TextUpload:
-    """Read an uploaded text file: 400 when it is not UTF-8, 413 past the size limits."""
-    return await _read_utf8(file)
+def refused_type(error: UnsupportedType) -> ApiError:
+    """The 415 of a file whose type is not read, or is not the one it names."""
+    code = "type_mismatch" if isinstance(error, TypeMismatch) else "unsupported_type"
+    return ApiError(415, code, str(error))
 
 
-async def read_markdown_upload(file: Annotated[UploadFile, File()]) -> TextUpload:
-    """Read an uploaded Markdown file: 400 unless UTF-8 `.md`, 413 past the size limits."""
+async def read_text_document(file: Annotated[UploadFile, File()]) -> Document:
+    """The document of an uploaded Markdown or plain text file.
+
+    A file named as text is Markdown, and 400 when it is not UTF-8; another is
+    typed from its content, and 415 when that is not Markdown. 413 past the
+    size limits.
+    """
+    upload = await read_binary_upload(file)
+    if claimed_type(upload.filename) != MARKDOWN:
+        try:
+            mime, _ = extractor_of(upload.data, upload.filename)
+        except UnsupportedType as error:
+            raise refused_type(error) from None
+        if mime != MARKDOWN:
+            raise refused_type(
+                UnsupportedType(f"Only Markdown is read here, not {mime}")
+            )
+    try:
+        content = upload.data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ApiError(400, "not_utf8", "The file must be UTF-8 encoded") from None
+    if len(content) > settings.max_content_chars:
+        raise _too_large()
+    return await extract_markdown(content, upload.filename)
+
+
+async def read_markdown_document(file: Annotated[UploadFile, File()]) -> Document:
+    """The document of an uploaded `.md` file: 400 for any other name."""
     if not (file.filename or "").endswith(".md"):
         raise ApiError(400, "not_markdown", "The file must be a Markdown (.md) file")
-    return await _read_utf8(file)
+    return await read_text_document(file)

@@ -3,7 +3,7 @@ import logging
 import re
 from collections.abc import AsyncGenerator
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from src.core.telemetry import traced_completion
@@ -13,9 +13,6 @@ from src.markdown.structure import code_lines
 from src.services.chunked import Rewritten, rewrite_each
 from src.services.prompts import fence, load_prompt, unfence
 from src.services.usage import TokenUsage
-
-if TYPE_CHECKING:
-    from src.services.pipeline import FormatResult
 
 logger = logging.getLogger(__name__)
 
@@ -282,17 +279,3 @@ async def iter_enhance(
         f"Amélioration {model_name} terminée",
         enhanced_content=result.text,
     )
-
-
-async def format_document(
-    service: ChatModel,
-    content: str,
-    clean: bool = True,
-    enhance: bool = True,
-    language: str = DEFAULT_LANGUAGE,
-) -> "FormatResult":
-    """Run the format pipeline (`src/services/pipeline.py`) and return its result."""
-    # Imported here: the pipeline's plugins import this module.
-    from src.services import pipeline
-
-    return await pipeline.format_document(service, content, clean, enhance, language)

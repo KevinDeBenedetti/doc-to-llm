@@ -46,7 +46,7 @@ Fill in `.env`:
 | `ALLOWED_MODELS`  | no       | Comma-separated models a translation may pick in `model_name`, besides the configured model (`OPENAI_MODEL` or `OPENAI_LLM_MODEL`); any other gets `400`, or `422` in a job's `translate` params |
 | `RATE_LIMIT_PER_MINUTE` | no  | Requests per minute and per API key on `/format`, `/translate-file`, `POST /documents` and `POST /jobs` (default 10, `0` turns it off); more gets `429` with `Retry-After`. Counted per server process: limit at the reverse proxy too |
 | `EXTRACTION_CACHE_SIZE` | no  | Documents of the last files extracted, kept in memory by the hash of their bytes so the same file is read once (default 32, `0` turns it off) |
-| `EXTRACTION_TIMEOUT_SECONDS` | no | Each file is read in a child process, killed after this many seconds (default 30); the job fails with `extraction_failed` |
+| `EXTRACTION_TIMEOUT_SECONDS` | no | Each file, except Markdown within `MAX_CONTENT_CHARS`, is read in a child process, killed after this many seconds (default 30); the job fails with `extraction_failed` |
 | `EXTRACTION_MEMORY_MB` | no | Address space of that child process, in MiB (default 1024); enforced on Linux, where the image runs |
 | `MAX_PDF_PAGES` | no | Longest PDF, in pages (default 500); a longer one fails its job with `extraction_failed` |
 | `MAX_ARCHIVE_ENTRIES` | no | Most entries of a ZIP-based file (DOCX, PPTX, XLSX), default 1000 |
@@ -100,7 +100,7 @@ curl -H "X-API-Key: $API_KEY" -F file=@guide.md "http://localhost:8000/format/do
 | `POST /format/doc[/text]`     | Format a `.md` upload (or JSON `content`) to JSON; `language` (query, or JSON field) is the document's BCP 47 code, `fr` by default, which the enhanced text and container titles keep |
 | `POST /format/doc[/text]/markdown` | Same, returning raw Markdown                 |
 | `POST /format/doc[/text]/stream`   | Same, streaming NDJSON progress events       |
-| `POST /translate-file`        | Translate an uploaded file; `source_language` and `target_language` are BCP 47 codes (`fr`, `pt-BR`), anything else gets `422` |
+| `POST /translate-file`        | Translate an uploaded Markdown or plain text file (another type gets `415`); `source_language` and `target_language` are BCP 47 codes (`fr`, `pt-BR`), anything else gets `422` |
 | `GET /openai/health`, `/openai/models` | Check the LLM endpoint                   |
 | `GET /capabilities`           | List the plugins: extractors and their MIME types, processors and the JSON Schema of their params, exporters and their formats |
 | `POST /documents`             | Upload a file once (multipart `file`), typed from its content: `201` with its `document_id`. Markdown, PDF (its text layer: headings, paragraphs, tables, pages; a scan gives no text), DOCX (headings, lists, tables, title and author), PPTX (a heading per slide, its text and tables), XLSX (a table per sheet) and UTF-8 HTML (its main content: scripts and styles left out, and menus, footers and ads when the page has an article; no URL is fetched) are read; another type gets `415` |

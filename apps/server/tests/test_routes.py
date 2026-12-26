@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from src.routes import format as format_routes
 
 
@@ -52,6 +54,16 @@ def test_format_doc_rejects_non_utf8_with_400(client):
     files = {"file": ("doc.md", "é".encode("latin-1"), "text/markdown")}
 
     assert client.post("/format/doc", files=files).status_code == 400
+
+
+@pytest.mark.parametrize("content", ["a\x00b", "%PDF-1.7 is a header"])
+def test_a_utf8_file_named_md_is_markdown_whatever_it_starts_with(client, content):
+    response = client.post(
+        "/format/doc/markdown", files=md_file(content), params={"enhance": False}
+    )
+
+    assert response.status_code == 200
+    assert content in response.text
 
 
 def test_translate_rejects_non_utf8_with_400(client):

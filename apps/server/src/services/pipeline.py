@@ -1,26 +1,21 @@
-"""The `/format` pipeline: a Markdown text run through the pipeline runner.
+"""The `/format` pipeline: a Markdown document run through the pipeline runner.
 
-The text goes through the `markdown` extractor, then the runner runs the
-cleaning and enhancement steps, wrapped in the progress events and result
-the `/format` routes have always had.
+The runner runs the cleaning and enhancement steps, wrapped in the progress
+events and result the `/format` routes have always had.
 """
 
 import asyncio
-import io
 from collections.abc import AsyncGenerator
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 
 from src.core.config import settings
-from src.core.plugins import PLUGINS
 from src.domain.document import Document
 from src.domain.pipeline import PipelineSpec
 from src.domain.ports import (
     ChatModel,
     Event,
-    ExtractOptions,
 )
-from src.extractors.markdown import MIME_TYPE
 from src.services.runner import (
     RunResult,
     check_limits,
@@ -49,13 +44,6 @@ class FormatResult:
     prompt: str | None = None
 
 
-async def markdown_document(content: str, filename: str | None = None) -> Document:
-    """`content` read by the Markdown extractor, as an upload of `filename`."""
-    return await PLUGINS.extractor_for(MIME_TYPE).extract(
-        io.BytesIO(content.encode("utf-8")), ExtractOptions(filename=filename)
-    )
-
-
 def format_spec(clean: bool, enhance: bool, language: str) -> PipelineSpec:
     """The steps of the `/format` routes: cleaning, then enhancement."""
     steps = []
@@ -68,12 +56,12 @@ def format_spec(clean: bool, enhance: bool, language: str) -> PipelineSpec:
     return PipelineSpec.model_validate({"steps": steps, "exports": ["vitepress"]})
 
 
-async def check_format_limits(
-    content: str, clean: bool, enhance: bool, language: str
+def check_format_limits(
+    doc: Document, clean: bool, enhance: bool, language: str
 ) -> None:
     """RunFailed if the run would be refused: for a stream, before it answers."""
     check_limits(
-        await markdown_document(content),
+        doc,
         format_spec(clean, enhance, language),
         limits=limits_from_settings(),
     )
@@ -81,7 +69,7 @@ async def check_format_limits(
 
 async def iter_format_document(
     service: ChatModel,
-    content: str,
+    doc: Document,
     clean: bool = True,
     enhance: bool = True,
     language: str = DEFAULT_LANGUAGE,
@@ -103,7 +91,7 @@ async def iter_format_document(
     async def run_steps_reporting_events() -> RunResult:
         try:
             return await run_pipeline(
-                await markdown_document(content),
+                doc,
                 format_spec(clean, enhance, language),
                 service,
                 limits=limits_from_settings(),
@@ -146,13 +134,13 @@ async def iter_format_document(
 
 async def format_document(
     service: ChatModel,
-    content: str,
+    doc: Document,
     clean: bool = True,
     enhance: bool = True,
     language: str = DEFAULT_LANGUAGE,
 ) -> FormatResult:
     """Run the format pipeline and return its result."""
-    async for event in iter_format_document(service, content, clean, enhance, language):
+    async for event in iter_format_document(service, doc, clean, enhance, language):
         if event["status"] == "completed":
             return FormatResult(**event["result"])
     raise RuntimeError("Format pipeline ended without a result")

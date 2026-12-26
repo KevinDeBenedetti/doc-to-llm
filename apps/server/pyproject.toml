@@ -125,9 +125,10 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "The extraction child loads neither the plugins nor an LLM SDK"
 type = "forbidden"
-source_modules = ["src.services.isolation"]
+source_modules = ["src.services.isolation", "src.extractors"]
 forbidden_modules = [
-    "src.core",
+    "src.core.plugins",
+    "src.core.telemetry",
     "src.exporters",
     "src.processors",
     "src.routes",

@@ -8,18 +8,17 @@ from pydantic import ValidationError
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.plugins import PLUGINS
+from src.domain.document import Document
 from src.domain.pipeline import PipelineSpec
 from src.routes.deps import LLMService
 from src.routes.errors import api_error_of
-from src.routes.uploads import TextUpload, read_text_upload
+from src.routes.uploads import read_text_document
 from src.schemas.translate import (
     LANGUAGE_CODE_PATTERN,
     MODEL_NAME_DESCRIPTION,
-    TranslateRequest,
     TranslateResponse,
 )
 from src.schemas.usage import Usage
-from src.services.pipeline import markdown_document
 from src.services.runner import limits_from_settings, run_pipeline
 from src.services.translate import TRANSLATE_PROMPT
 from src.services.usage import TokenUsage
@@ -31,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 @router.post("/translate-file")
 async def translate_file(
-    upload: Annotated[TextUpload, Depends(read_text_upload)],
+    doc: Annotated[Document, Depends(read_text_document)],
     service: LLMService,
     source_language: Annotated[
         str, Form(pattern=LANGUAGE_CODE_PATTERN, description="BCP 47 code, e.g. fr")
@@ -41,13 +40,7 @@ async def translate_file(
     ],
     model_name: Annotated[str | None, Form(description=MODEL_NAME_DESCRIPTION)] = None,
 ) -> TranslateResponse:
-    translation_req = TranslateRequest(
-        content=upload.content,
-        source_language=source_language,
-        target_language=target_language,
-        model_name=model_name,
-    )
-    model = translation_req.model_name or settings.openai_model
+    model = model_name or settings.openai_model
     if not model:
         raise ApiError(
             400,
@@ -62,8 +55,8 @@ async def translate_file(
                 {
                     "processor": "translate",
                     "params": {
-                        "source_language": translation_req.source_language,
-                        "target_language": translation_req.target_language,
+                        "source_language": source_language,
+                        "target_language": target_language,
                         "model_name": model,
                     },
                 }
@@ -77,8 +70,7 @@ async def translate_file(
     except ValidationError as error:
         raise ApiError(400, "model_not_allowed", _first_problem(error)) from None
 
-    logger.info("Translating %s (%d characters)", upload.filename, len(upload.content))
-    doc = await markdown_document(translation_req.content, upload.filename)
+    logger.info("Translating %s (%d bytes)", doc.source.filename, doc.source.size)
     try:
         result = await run_pipeline(doc, spec, service, limits=limits_from_settings())
     except Exception as error:
@@ -95,8 +87,8 @@ async def translate_file(
 
     return TranslateResponse(
         translated_content=export.body.decode("utf-8"),
-        source_language=translation_req.source_language,
-        target_language=translation_req.target_language,
+        source_language=source_language,
+        target_language=target_language,
         model_used=model,
         warnings=artifact.warnings,
         usage=Usage(**asdict(TokenUsage.from_counts(artifact.usage))),

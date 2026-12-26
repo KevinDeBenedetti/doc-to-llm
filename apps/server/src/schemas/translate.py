@@ -2,7 +2,6 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from src.schemas.content import BoundedContent
 from src.schemas.usage import Usage
 
 # A BCP 47 language code, kept short: a language ("fr", "fil") and an optional
@@ -16,13 +15,6 @@ LanguageCode = Annotated[
 MODEL_NAME_DESCRIPTION = (
     "Model to use; defaults to the configured model (OPENAI_MODEL or OPENAI_LLM_MODEL)"
 )
-
-
-class TranslateRequest(BaseModel):
-    content: BoundedContent = Field(..., description="Markdown content to translate")
-    source_language: LanguageCode = Field(..., description="Source language code")
-    target_language: LanguageCode = Field(..., description="Target language code")
-    model_name: str | None = Field(default=None, description=MODEL_NAME_DESCRIPTION)
 
 
 class TranslateResponse(BaseModel):

@@ -5,12 +5,17 @@ import io
 
 import pytest
 
+from src.core.config import settings
 from src.core.plugins import Registry
 from src.domain.document import Block, Document, SourceInfo
 from src.domain.ports import ExtractOptions
 from src.extractors.detect import TypeMismatch, UnsupportedType
 from src.extractors.markdown import MarkdownExtractor
-from src.services.extraction import ExtractionCache, extract_file
+from src.services.extraction import (
+    ExtractionCache,
+    extract_file,
+    extract_markdown,
+)
 from tests.test_detect import PDF_BYTES, PLAIN_ZIP
 
 
@@ -140,3 +145,38 @@ def test_a_cache_of_size_zero_keeps_nothing():
     extract(b"Text", "a.md", extractor, cache=cache)
 
     assert extractor.calls == 2
+
+
+async def no_child(extractor, data, filename):
+    raise AssertionError(f"{extractor.name} started a child process")
+
+
+def test_markdown_is_read_without_a_child_process_nor_a_copy_in_the_cache():
+    cache = ExtractionCache(size=8)
+
+    doc = asyncio.run(extract_file(b"# Guide", "a.md", cache=cache, run=no_child))
+
+    assert [block.text for block in doc.blocks] == ["Guide"]
+    assert len(cache) == 0
+
+
+def test_markdown_past_the_content_limit_is_read_in_a_child_process(monkeypatch):
+    monkeypatch.setattr(settings, "max_content_chars", 10)
+
+    asyncio.run(extract_file("é".encode() * 10, "a.md", run=no_child))
+    with pytest.raises(AssertionError, match="markdown started a child"):
+        asyncio.run(extract_file(b"x" * 11, "a.md", run=no_child))
+
+
+def test_another_type_is_read_in_a_child_process():
+    with pytest.raises(AssertionError, match="pdf started a child"):
+        asyncio.run(extract_file(PDF_BYTES, "a.pdf", run=no_child))
+
+
+@pytest.mark.parametrize("content", ["<html>", "%PDF-1.7", "a\x00b"])
+def test_text_given_as_markdown_is_never_taken_for_another_type(content):
+    doc = asyncio.run(extract_markdown(content))
+
+    assert doc.source.mime == "text/markdown"
+    assert doc.source.filename == "document.md"
+    assert "".join(block.text for block in doc.blocks) == content

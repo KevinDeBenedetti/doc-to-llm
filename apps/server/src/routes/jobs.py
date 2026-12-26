@@ -18,9 +18,9 @@ from src.core.errors import ApiError
 from src.core.plugins import UnknownPlugin
 from src.core.security import require_api_key
 from src.domain.pipeline import PipelineSpec
-from src.extractors.detect import TypeMismatch, UnsupportedType
+from src.extractors.detect import UnsupportedType
 from src.routes.deps import LLMService
-from src.routes.uploads import BinaryUpload, read_binary_upload
+from src.routes.uploads import BinaryUpload, read_binary_upload, refused_type
 from src.schemas.jobs import (
     JobError,
     JobOutput,
@@ -104,10 +104,8 @@ async def upload_document(
     """Store a file of a type an extractor reads, typed from its content."""
     try:
         record = await jobs.add_document(owner, upload.filename, upload.data)
-    except TypeMismatch as error:
-        raise ApiError(415, "type_mismatch", str(error)) from None
     except UnsupportedType as error:
-        raise ApiError(415, "unsupported_type", str(error)) from None
+        raise refused_type(error) from None
     return UploadedDocument(
         document_id=record.id,
         filename=record.filename,
