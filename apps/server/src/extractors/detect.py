@@ -18,6 +18,9 @@ MARKDOWN = "text/markdown"
 HTML = "text/html"
 UNKNOWN = "application/octet-stream"
 TEXT_TYPES = frozenset({MARKDOWN, HTML})
+# The formats whose files may be text from end to end. Any other signature on
+# text is a coincidence: "BM" starts a bitmap, and a page about BMW.
+TEXT_BASED = frozenset({"application/pdf", "application/rtf", "application/postscript"})
 
 # The part every package of an Office format holds. Its name is stored as is
 # in the archive, so a byte search finds it without parsing the directory,
@@ -90,7 +93,7 @@ def detect_mime(data: bytes, filename: str | None) -> str:
     """
     claimed = _claimed(filename)
     signature = _signature_type(data)
-    if signature is None and (text := _text(data)) is not None:
+    if signature not in TEXT_BASED and (text := _text(data)) is not None:
         if claimed in TEXT_TYPES:
             return claimed
         if claimed is None:

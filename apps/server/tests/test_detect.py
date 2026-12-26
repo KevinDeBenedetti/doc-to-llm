@@ -101,6 +101,17 @@ def test_utf8_text_is_markdown_or_html(data, filename, expected):
     assert detect_mime(data, filename) == expected
 
 
+@pytest.mark.parametrize("text", [b"BMW makes cars.", b"MZ: a note", b"GIF or PNG?"])
+def test_text_starting_with_the_letters_of_a_binary_signature_is_text(text):
+    assert detect_mime(text, "notes.md") == "text/markdown"
+
+
+@pytest.mark.parametrize("text", [b"%PDF-1.7\n1 0 obj", b"{\\rtf1 Hello}"])
+def test_a_text_based_format_named_as_markdown_is_still_refused(text):
+    with pytest.raises(TypeMismatch):
+        detect_mime(text, "notes.md")
+
+
 @pytest.mark.parametrize(
     "data",
     [
