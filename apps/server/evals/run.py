@@ -19,6 +19,7 @@ from pathlib import Path
 from evals.summaries import evaluate as evaluate_summaries
 from src.markdown.structure import code_lines
 from src.processors.summarize import SUMMARIZE_PROMPT
+from src.services.extraction import extract_markdown
 from src.services.openai import OpenAIService
 from src.services.pipeline import format_document
 from src.services.vitepress import ENHANCE_PROMPT, split_frontmatter
@@ -94,7 +95,8 @@ async def evaluate(
     for path in sorted(docs_dir.glob("*.md")):
         language = path.name.split("-", 1)[0]
         before = path.read_text()
-        result = await format_document(service, before, clean=False, language=language)
+        doc = await extract_markdown(before, path.name)
+        result = await format_document(service, doc, clean=False, language=language)
         failed = [
             name
             for name, check in CHECKS.items()

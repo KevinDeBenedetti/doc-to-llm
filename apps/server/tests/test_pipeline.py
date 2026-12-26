@@ -1,7 +1,7 @@
 import asyncio
 
 from src.domain.pipeline import PipelineSpec
-from src.services.pipeline import markdown_document
+from src.services.extraction import extract_markdown
 from src.services.runner import limits_from_settings, run_pipeline
 from src.services.vitepress import clean_document
 from tests.conftest import FakeAIService
@@ -28,7 +28,7 @@ def test_translate_then_vitepress_format_run_in_one_pipeline():
         events.append(event)
 
     async def run():
-        doc = await markdown_document(DOC)
+        doc = await extract_markdown(DOC)
         limits = limits_from_settings()
         return await run_pipeline(doc, spec, FakeAIService(), limits=limits, emit=emit)
 
@@ -48,7 +48,8 @@ def test_closing_the_format_stream_cancels_the_pending_llm_calls():
     ai = FakeAIService()
 
     async def leave_early():
-        events = iter_format_document(ai, ten_chunks, clean=False)
+        doc = await extract_markdown(ten_chunks)
+        events = iter_format_document(ai, doc, clean=False)
         assert (await anext(events))["status"] == "start"
         assert (await anext(events))["status"] == "ai_starting"
         await events.aclose()

@@ -55,7 +55,7 @@ class TypeMismatch(UnsupportedType):
     """The file's extension names another type than its content."""
 
 
-def _claimed(filename: str | None) -> str | None:
+def claimed_type(filename: str | None) -> str | None:
     """The type the file's extension names; None without a known extension."""
     name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     if "." not in name:
@@ -91,7 +91,7 @@ def detect_mime(data: bytes, filename: str | None) -> str:
     neither a known format nor text are `application/octet-stream`. Raises
     TypeMismatch when the extension names another type than the content.
     """
-    claimed = _claimed(filename)
+    claimed = claimed_type(filename)
     signature = _signature_type(data)
     if signature not in TEXT_BASED and (text := _text(data)) is not None:
         if claimed in TEXT_TYPES:

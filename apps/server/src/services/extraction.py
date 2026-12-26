@@ -1,14 +1,18 @@
 """Extraction of an uploaded file into a Document (#85).
 
 The type comes from the bytes (`src/extractors/detect.py`), and only the types
-a registered extractor reads get through. Each file is extracted once: the
-documents are cached by the SHA-256 of the bytes and the extractor's name.
+a registered extractor reads get through.
 
-Each extractor runs in a child process started for its file (#123): see
-`src/services/isolation.py`.
+An extractor runs in a child process started for its file (#123, see
+`src/services/isolation.py`), and each file is extracted once: the documents
+are cached by the SHA-256 of the bytes and the extractor's name. Markdown of at
+most MAX_CONTENT_CHARS is the exception: our own parser reads it in this
+process, and nothing is cached.
 """
 
+import asyncio
 import hashlib
+import io
 import logging
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
@@ -17,8 +21,9 @@ from uuid import uuid4
 from src.core.config import settings
 from src.core.plugins import PLUGINS, Registry, UnknownPlugin
 from src.domain.document import Document
-from src.domain.ports import ExtractionError, Extractor
-from src.extractors.detect import UnsupportedType, detect_mime
+from src.domain.ports import ExtractionError, ExtractOptions, Extractor
+from src.extractors.detect import MARKDOWN, UnsupportedType, detect_mime
+from src.extractors.markdown import MarkdownExtractor
 from src.services.isolation import Limits, run_isolated
 
 logger = logging.getLogger(__name__)
@@ -51,6 +56,9 @@ class ExtractionCache:
     def __init__(self, size: int) -> None:
         self.size = size
         self._documents: OrderedDict[CacheKey, Document] = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._documents)
 
     def get(self, key: CacheKey, filename: str | None) -> Document | None:
         """A copy of the cached document, named after `filename` when given."""
@@ -89,6 +97,35 @@ async def run_with_settings(
     return await run_isolated(extractor, data, filename, settings_limits())
 
 
+# The extractors that need no isolation: this repository's own code, in Python,
+# with no parser underneath that could crash. A child would add 0.1 s to each
+# request of the Markdown routes.
+IN_PROCESS = frozenset({MarkdownExtractor.name})
+
+
+def _reads_here(extractor: Extractor, data: bytes) -> bool:
+    """Whether this process may read `data`: past the size limit, a child does."""
+    if extractor.name not in IN_PROCESS:
+        return False
+    return len(data.decode("utf-8", errors="replace")) <= settings.max_content_chars
+
+
+async def _read_here(
+    extractor: Extractor, data: bytes, filename: str | None
+) -> Document:
+    """`extractor` reads `data` in a thread: a large file does not hold the loop."""
+    options = ExtractOptions(filename=filename)
+    return await asyncio.to_thread(
+        lambda: asyncio.run(extractor.extract(io.BytesIO(data), options))
+    )
+
+
+async def extract_markdown(content: str, filename: str = "document.md") -> Document:
+    """The document of `content`, Markdown by contract: its type is not guessed."""
+    extractor = PLUGINS.extractor_for(MARKDOWN)
+    return await _read_here(extractor, content.encode("utf-8"), filename)
+
+
 def extractor_of(
     data: bytes, filename: str | None, registry: Registry = PLUGINS
 ) -> tuple[str, Extractor]:
@@ -119,6 +156,8 @@ async def extract_file(
     ExtractionError when the extractor cannot read it.
     """
     mime, extractor = extractor_of(data, filename, registry)
+    if _reads_here(extractor, data):
+        return await _read_here(extractor, data, filename)
     key = (hashlib.sha256(data).hexdigest(), extractor.name)
     if (cached := cache.get(key, filename)) is not None:
         logger.info(
